@@ -231,6 +231,9 @@ class Data:
             for field_name in ('publisher', 'title', 'date', 'url'):
                 if not isinstance(source.get(field_name), str) or not source[field_name].strip():
                     fail('content/sources.json', line, f'source {key!r} missing {field_name}')
+            if 'short' in source and (not isinstance(source['short'], str)
+                                      or not source['short'].strip() or len(source['short']) > 24):
+                fail('content/sources.json', line, f'source {key!r} short must be a non-empty string of at most 24 characters')
             parsed = urlsplit(source['url'])
             if parsed.scheme != 'https' or not parsed.netloc:
                 fail('content/sources.json', line, f'source {key!r} must use an https URL')
@@ -311,17 +314,21 @@ class PageRenderer:
         self.sources.setdefault(key, source)
         return source
 
-    def chip(self, key, year, scope, line):
+    def chip(self, key, year, scope, line, inline=False):
         source = self.source(key, line)
         detail = f'{source["publisher"]}, {source["title"]}, {year}'
         if scope:
             detail += f', {scope}'
-        return (f'<a class="source-chip" data-src="{esc(key)}" href="#src-{esc(key)}" '
+        chip_class = 'source-chip source-chip-inline' if inline else 'source-chip'
+        name = source.get('short', source['publisher']).strip() if inline else source['publisher']
+        # Uppercasing can expand characters, so size the mobile fallback from the displayed text.
+        chip_size = f' style="--source-chip-length:{len(f"{name} {year}".upper()) + 1}"' if inline else ''
+        return (f'<a class="{chip_class}"{chip_size} data-src="{esc(key)}" href="#src-{esc(key)}" '
                 f'title="{esc(detail)}" aria-label="Source: {esc(detail)}">'
-                f'{esc(source["publisher"])} {esc(year)}</a>')
+                f'{esc(name)} {esc(year)}</a>')
 
-    def fact_chip(self, fact, line):
-        return self.chip(fact['source'], fact['year'], fact['scope'], line)
+    def fact_chip(self, fact, line, inline=False):
+        return self.chip(fact['source'], fact['year'], fact['scope'], line, inline=inline)
 
     def render_children(self, node, out):
         for child in node.children:
@@ -350,7 +357,7 @@ class PageRenderer:
                 fail(self.path, line, 'x-fact cannot hide its source chip')
             fact = self.fact(attr('id'), line)
             display = attrs.get('text') if attrs.get('text') is not None else fact['display']
-            add(f'<span class="inline-fact" data-src="{esc(fact["source"])}">{esc(display)} {self.fact_chip(fact, line)}</span>')
+            add(f'<span class="inline-fact" data-src="{esc(fact["source"])}">{esc(display)} {self.fact_chip(fact, line, inline=True)}</span>')
         elif tag == 'x-stat':
             fact = self.fact(attr('fact'), line)
             add(f'<article class="stat" data-src="{esc(fact["source"])}"><p class="stat-value">{esc(fact["display"])}</p>'
@@ -383,8 +390,9 @@ class PageRenderer:
                 if tone not in ('gold', 'muted', 'accent'):
                     fail(self.path, row.line, f'unknown bar tone {tone!r}')
                 width = bar_width(value, maximum, scale)
+                minimum_class = ' bar-linear-positive' if scale == 'linear' and value > 0 else ''
                 add(f'<tr><th scope="row">{esc(label)}</th><td><div class="bar-track" aria-hidden="true">'
-                    f'<span class="bar-fill bar-{esc(tone)}" style="width:{width:.6f}%"></span></div>'
+                    f'<span class="bar-fill bar-{esc(tone)}{minimum_class}" style="width:{width:.6f}%"></span></div>'
                     f'<span class="bar-value">{esc(f["display"])}</span> {self.fact_chip(f, row.line)}</td></tr>')
             add('</tbody></table></figure>')
         elif tag == 'x-bar':
@@ -401,7 +409,7 @@ class PageRenderer:
                 fail(self.path, line, 'ratio is too large to display')
             suffix = f' {esc(attrs.get("text"))}' if attrs.get('text') else ''
             add(f'<p class="ratio" data-src="ratio"><strong>about {format_ratio(result)} times</strong>{suffix} '
-                f'{self.fact_chip(a, line)} {self.fact_chip(b, line)}</p>')
+                f'{self.fact_chip(a, line, inline=True)} {self.fact_chip(b, line, inline=True)}</p>')
         elif tag == 'x-video':
             video, start, title = attr('youtube'), attr('start'), attr('title')
             if not VIDEO_ID.fullmatch(video) or not start.isdecimal():
@@ -433,7 +441,7 @@ class PageRenderer:
         elif tag == 'x-limit':
             wrap(f'<aside class="limit"><h3>{esc(attr("title"))}</h3><div>', '</div></aside>')
         elif tag == 'x-src':
-            add(self.chip(attr('id'), attr('year'), '', line))
+            add(self.chip(attr('id'), attr('year'), '', line, inline=True))
         elif tag == 'x-sources':
             self.source_count += 1
             if self.source_count > 1:

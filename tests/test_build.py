@@ -4,10 +4,36 @@ import json
 import math
 import tempfile
 import unittest
+from html.parser import HTMLParser
 from pathlib import Path
 from unittest import mock
 
 import build
+
+
+class ComponentCollector(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.chips = []
+        self.bars = []
+        self.current_chip = None
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        classes = attrs.get('class', '').split()
+        if tag == 'a' and 'source-chip' in classes:
+            self.current_chip = {'attrs': attrs, 'text': ''}
+            self.chips.append(self.current_chip)
+        if tag == 'span' and 'bar-fill' in classes:
+            self.bars.append(attrs)
+
+    def handle_data(self, data):
+        if self.current_chip is not None:
+            self.current_chip['text'] += data
+
+    def handle_endtag(self, tag):
+        if tag == 'a':
+            self.current_chip = None
 
 
 class SiteFixture(unittest.TestCase):
@@ -93,6 +119,50 @@ class SiteFixture(unittest.TestCase):
     def test_non_https_source_rejected(self):
         self.sources['one']['url'] = 'http://example.org'
         self.assert_error('https URL')
+
+    def test_short_source_name_validation(self):
+        for value in (None, '', '  ', 1, True, [], 'x' * 25):
+            with self.subTest(value=value):
+                self.sources['one']['short'] = value
+                self.assert_error('short must be a non-empty string of at most 24 characters')
+        self.sources['one']['short'] = 'x' * 24
+        self.assertIn('x' * 24 + ' 2024</a>', self.build()[0]['index.html'])
+
+    def test_short_names_are_inline_only_and_keep_full_accessible_labels(self):
+        self.sources['one']['short'] = ' P & <O> '
+        self.page = (
+            '<p><x-fact id="first"/> <x-src id="one" year="2025"/> '
+            '<x-src id="two" year="2023"/></p>'
+            '<x-timeline><x-event year="2024" title="Event"><p><x-fact id="first"/></p></x-event></x-timeline>'
+            '<x-limit title="Limit"><p><x-src id="one" year="2022"/></p></x-limit>'
+            '<x-ratio a="first" b="second" text="sample"/>'
+            '<x-stat fact="first" label="Stat"/>'
+            '<x-bars title="Chart" unit="units"><x-bar fact="first" label="First"/></x-bars>'
+            '<x-results><x-result title="Result" stage="research" source="one" year="2021">'
+            '<p>Result text.</p></x-result></x-results><x-sources/>'
+        )
+        output = self.build()[0]['index.html']
+        collector = ComponentCollector()
+        collector.feed(output)
+        chips = collector.chips
+        self.assertEqual([chip['text'] for chip in chips], [
+            'P & <O> 2024', 'P & <O> 2025', 'Publisher Two 2023',
+            'P & <O> 2024', 'P & <O> 2022', 'P & <O> 2024',
+            'Publisher Two 2023-2024', 'Publisher One 2024',
+            'Publisher One 2024', 'Publisher One 2021',
+        ])
+        for chip in chips[:7]:
+            self.assertIn('source-chip-inline', chip['attrs']['class'].split())
+        for chip in chips[7:]:
+            self.assertNotIn('source-chip-inline', chip['attrs']['class'].split())
+        for chip in chips:
+            attrs = chip['attrs']
+            publisher = 'Publisher One' if attrs['data-src'] == 'one' else 'Publisher Two'
+            self.assertEqual(attrs['href'], '#src-' + attrs['data-src'])
+            self.assertIn(publisher, attrs['aria-label'])
+            self.assertIn(chip['text'].split()[-1], attrs['aria-label'])
+        self.assertIn('<li id="src-one"><p><strong>Publisher One</strong>', output)
+        self.assertIn('P &amp; &lt;O&gt; 2024</a>', output)
 
     def test_untagged_number_has_file_line_and_text(self):
         self.page = '<h1>Example</h1>\n<p>\nThere are 42 apples.\n</p>'
@@ -226,6 +296,32 @@ class SiteFixture(unittest.TestCase):
         self.assertIn('width:100.000000%', output)
         self.assertIn('width:50.000000%', output)
         self.assertIn('starting at zero', output)
+        caption = output.split('<figcaption>', 1)[1].split('</figcaption>', 1)[0].lower()
+        self.assertNotIn('logarithmic', caption)
+        self.assertNotIn('log10', caption)
+
+    def test_linear_bars_preserve_scale_with_minimum_for_positive_values(self):
+        self.facts['second']['value'] = 0
+        self.facts['third']['value'] = 0.25
+        self.facts['tiny'] = {'value': 1e-12, 'display': 'tiny', 'year': 2024,
+                              'scope': 'Tiny scope', 'source': 'one'}
+        self.page = ('<x-bars title="Chart" unit="units" scale="linear">'
+                     '<x-bar fact="first" label="Maximum"/>'
+                     '<x-bar fact="third" label="Small"/>'
+                     '<x-bar fact="tiny" label="Tiny"/>'
+                     '<x-bar fact="second" label="Zero"/>'
+                     '</x-bars><x-sources/>')
+        collector = ComponentCollector()
+        collector.feed(self.build()[0]['index.html'])
+        maximum, small, tiny, zero = collector.bars
+        self.assertEqual([bar['style'] for bar in collector.bars], [
+            'width:100.000000%', 'width:0.250000%', 'width:0.000000%', 'width:0.000000%',
+        ])
+        for bar in (maximum, small, tiny):
+            self.assertIn('bar-linear-positive', bar['class'].split())
+        self.assertNotIn('bar-linear-positive', zero['class'].split())
+        css = (Path(build.__file__).parent / 'assets' / 'site.css').read_text(encoding='utf-8')
+        self.assertRegex(css, r'\.bar-linear-positive\s*\{[^}]*min-width:\s*3px\s*;')
 
     def test_numeric_value_is_only_required_for_a_chart_or_ratio(self):
         del self.facts['first']['value']
@@ -239,6 +335,7 @@ class SiteFixture(unittest.TestCase):
                      '</x-bars><x-sources/>')
         output = self.build()[0]['index.html']
         self.assertIn('Logarithmic scale (log10 of 1 + value)', output)
+        self.assertNotIn('bar-linear-positive', output)
         width = build.bar_width(4, 100, 'log')
         self.assertIn(f'width:{width:.6f}%', output)
 

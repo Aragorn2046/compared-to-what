@@ -15,11 +15,12 @@ A build validates the inputs and writes `index.html`, one `<slug>.html` per othe
 
 ## Add a source
 
-Add a unique ID to `content/sources.json`. IDs use letters, numbers, underscores, and hyphens. Every source needs `publisher`, `title`, `date`, and an HTTPS `url`. Add `accessed`, `kind`, and other provenance fields when useful. The publisher is also the short name shown in a chip.
+Add a unique ID to `content/sources.json`. IDs use letters, numbers, underscores, and hyphens. Every source needs `publisher`, `title`, `date`, and an HTTPS `url`. Add `accessed`, `kind`, and other provenance fields when useful. An optional `short` field supplies the name for inline source chips. It must be a non-empty string of at most 24 characters. Inline chips fall back to `publisher` when `short` is absent. Use short names for long publishers to keep chips legible on phones. Cards, chart rows, and source lists always show the full publisher. Every chip also shows its year.
 
 ```json
 "example-source": {
   "publisher": "Example Institute",
+  "short": "EI",
   "title": "Example study",
   "date": "2025-03",
   "url": "https://example.org/study",
