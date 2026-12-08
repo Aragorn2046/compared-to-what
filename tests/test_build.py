@@ -182,6 +182,98 @@ class SiteFixture(unittest.TestCase):
         self.page = '<h1>Example</h1><x-video youtube="NwM6s55no6U" start="686" title="Part 2"/>'
         self.build()
 
+    def test_cycle_renders_semantic_steps_caption_and_return_for_each_size(self):
+        steps = [
+            '<x-step title="Demand">First <strong>step</strong>.</x-step>',
+            '<x-step title="Orders">Next step.</x-step>',
+            '<x-step title="Building">Another step.</x-step>',
+            '<x-step title="Power">More power.</x-step>',
+            '<x-step title="Return">Return to demand.</x-step>',
+        ]
+        for count in (3, 4, 5):
+            with self.subTest(count=count):
+                self.page = ('<x-cycle title="The flywheel" caption="Each turn feeds the next.">'
+                             + ''.join(steps[:count]) + '</x-cycle>')
+                output = self.build()[0]['index.html']
+                figure = output.split('<figure class="cycle">', 1)[1].split('</figure>', 1)[0]
+                self.assertIn('<h3>The flywheel</h3>', figure)
+                self.assertIn(f'<ol class="cycle-steps" data-count="{count}" role="list">', figure)
+                self.assertEqual(figure.count('<li class="cycle-step">'), count)
+                self.assertEqual(figure.count('class="cycle-number"'), count)
+                self.assertEqual(figure.count('class="cycle-arrow" aria-hidden="true"'), count)
+                self.assertIn('<h4>Demand</h4>', figure)
+                self.assertIn('First <strong>step</strong>.', figure)
+                self.assertIn('<figcaption>Each turn feeds the next.</figcaption>', figure)
+                self.assertIn('Then the cycle starts again at step one.', figure)
+                self.assertIn('class="cycle-return" aria-hidden="true"', figure)
+
+    def test_cycle_caption_is_optional_and_titles_are_escaped(self):
+        self.page = ('<x-cycle title="Demand &amp; supply">'
+                     '<x-step title="Demand &amp; supply">Text.</x-step>'
+                     '<x-step title="Orders">Text.</x-step>'
+                     '<x-step title="Building">Text.</x-step></x-cycle>')
+        output = self.build()[0]['index.html']
+        figure = output.split('<figure class="cycle">', 1)[1].split('</figure>', 1)[0]
+        self.assertIn('<h3>Demand &amp; supply</h3>', figure)
+        self.assertIn('<h4>Demand &amp; supply</h4>', figure)
+        self.assertNotIn('<figcaption>', figure)
+
+    def test_cycle_rejects_wrong_step_counts_and_non_step_children(self):
+        step = '<x-step title="Step">Text.</x-step>'
+        for children in (step * 2, step * 6, step * 3 + '<p>Not a step.</p>', step * 3 + 'stray text'):
+            with self.subTest(children=children):
+                self.page = '<x-cycle title="Wheel">' + children + '</x-cycle>'
+                self.assert_error('x-cycle must contain only three to five x-step elements')
+
+    def test_cycle_requires_titles_and_rejects_unknown_attributes(self):
+        step = '<x-step title="Step">Text.</x-step>'
+        cases = (
+            ('<x-cycle>' + step * 3 + '</x-cycle>', "missing 'title' attribute"),
+            ('<x-cycle title="Wheel"><x-step>Text.</x-step>' + step * 2 + '</x-cycle>', "missing 'title' attribute"),
+            ('<x-cycle title="Wheel" extra="no">' + step * 3 + '</x-cycle>', 'unknown x-cycle attribute'),
+            ('<x-cycle title="Wheel"><x-step title="Step" extra="no">Text.</x-step>' + step * 2 + '</x-cycle>', 'unknown x-step attribute'),
+            (step, 'x-step must be inside x-cycle'),
+        )
+        for page, error in cases:
+            with self.subTest(page=page):
+                self.page = page
+                self.assert_error(error)
+
+    def test_cycle_step_titles_reject_digits_including_leading_and_encoded_digits(self):
+        for title in ('1 Demand', 'Demand 2', 'Demand &#51;', 'Demand ４'):
+            with self.subTest(title=title):
+                self.page = (f'<x-cycle title="Wheel"><x-step title="{title}">Text.</x-step>'
+                             '<x-step title="Orders">Text.</x-step>'
+                             '<x-step title="Building">Text.</x-step></x-cycle>')
+                self.assert_error('x-step title must not contain digits')
+
+    def test_cycle_checks_step_body_digits(self):
+        steps = ('<x-step title="Orders">Text.</x-step>'
+                 '<x-step title="Building">Text.</x-step></x-cycle>')
+        self.page = ('<x-cycle title="Wheel">\n<x-step title="Demand">\n'
+                     'There are 42 units.</x-step>' + steps)
+        error = self.assert_error('untagged number')
+        self.assertIn('content/pages/index.html:3:', error)
+
+    def test_cycle_facts_and_sources_use_inline_chips_and_appear_in_report(self):
+        self.page = ('<x-cycle title="Wheel" caption="Each turn feeds the next.">'
+                     '<x-step title="Demand">Demand is <x-fact id="first"/>.</x-step>'
+                     '<x-step title="Orders">Orders follow <x-src id="two" year="2023"/>.</x-step>'
+                     '<x-step title="Building"><em>Build</em> <x-fact id="second"/>.</x-step>'
+                     '</x-cycle><x-sources/>')
+        files, report = self.build()
+        collector = ComponentCollector()
+        collector.feed(files['index.html'])
+        self.assertEqual([chip['text'] for chip in collector.chips],
+                         ['Publisher One 2024', 'Publisher Two 2023', 'Publisher Two 2023-2024'])
+        self.assertTrue(all('source-chip-inline' in chip['attrs']['class'].split() for chip in collector.chips))
+        self.assertEqual(report['facts_used_per_page']['index'], ['first', 'second'])
+        self.assertEqual(json.loads(files['build-report.json'])['facts_used_per_page']['index'], ['first', 'second'])
+        written_report = json.loads((self.root / 'out' / 'build-report.json').read_text(encoding='utf-8'))
+        self.assertEqual(written_report['facts_used_per_page']['index'], ['first', 'second'])
+        self.assertEqual(report['facts_unused'], ['third'])
+        self.assertEqual(report['sources_unused'], ['unused'])
+
     def test_nolint_requires_reason_and_reports_it(self):
         self.page = '<p data-nolint="">42</p>'
         self.assert_error('requires a reason')

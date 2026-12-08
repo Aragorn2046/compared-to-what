@@ -64,6 +64,7 @@ The sample pages show the supported components:
 | `x-quote` | Pull quote with `cite` and `date`; put the quotation inside. |
 | `x-results` / `x-result` | Grid of cards. Each card needs `title`, `stage`, `source`, and `year`. Stages are `deployed`, `approved`, `trials`, and `research`. |
 | `x-timeline` / `x-event` | Timeline; events need `year` and `title`. |
+| `x-cycle` / `x-step` | Closed loop of three to five steps. The cycle needs a `title` and may have a `caption`. Each step needs a digit-free `title` and may contain inline HTML, `x-fact`, and `x-src`. Its body follows the normal number-sourcing rules. |
 | `x-limit` | Caveat with a `title` and body. |
 | `x-src` | Bare source chip with `id` and `year`, including for non-numeric claims. |
 | `x-sources` | Page-specific numbered list. |

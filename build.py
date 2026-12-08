@@ -20,7 +20,7 @@ from urllib.parse import quote, unquote, urlsplit
 ROOT = Path(__file__).resolve().parent
 VOID_HTML = frozenset('area base br col embed hr img input link meta param source track wbr'.split())
 VOID_CUSTOM = frozenset('x-fact x-stat x-bar x-ratio x-video x-src x-sources x-change'.split())
-KNOWN_CUSTOM = VOID_CUSTOM | frozenset('x-bars x-quote x-result x-results x-timeline x-event x-limit x-changelog x-cta x-section'.split())
+KNOWN_CUSTOM = VOID_CUSTOM | frozenset('x-bars x-quote x-result x-results x-timeline x-event x-cycle x-step x-limit x-changelog x-cta x-section'.split())
 IDENTIFIER = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]*$')
 VIDEO_ID = re.compile(r'^[A-Za-z0-9_-]{11}$')
 FORBIDDEN = ' '.join(('speakers', 'academy'))
@@ -438,6 +438,38 @@ class PageRenderer:
         elif tag == 'x-event':
             year, title = attr('year'), attr('title')
             wrap(f'<li class="timeline-event"><p class="timeline-year" data-src="timeline">{esc(year)}</p><h3>{esc(title)}</h3><div>', '</div></li>')
+        elif tag == 'x-cycle':
+            unknown = attrs.keys() - {'title', 'caption'}
+            if unknown:
+                fail(self.path, line, f'unknown x-cycle attribute {sorted(unknown)[0]!r}')
+            title = attr('title')
+            steps = [child for child in node.children if isinstance(child, Node) and child.tag == 'x-step']
+            if (not 3 <= len(steps) <= 5 or
+                    any(isinstance(child, Node) and child.tag != 'x-step' or
+                        isinstance(child, Text) and child.value.strip() for child in node.children)):
+                fail(self.path, line, 'x-cycle must contain only three to five x-step elements')
+
+            add(f'<figure class="cycle"><h3>{esc(title)}</h3><div class="cycle-diagram">'
+                f'<ol class="cycle-steps" data-count="{len(steps)}" role="list">')
+            for index, step in enumerate(steps, 1):
+                unknown = step.attrs.keys() - {'title'}
+                if unknown:
+                    fail(self.path, step.line, f'unknown x-step attribute {sorted(unknown)[0]!r}')
+                step_title = require(step.attrs, 'title', self.path, step.line)
+                if re.search(r'\d', step_title):
+                    fail(self.path, step.line, 'x-step title must not contain digits')
+                out.add(f'<li class="cycle-step"><div class="cycle-step-heading">'
+                        f'<span class="cycle-number" data-src="cycle-number" aria-hidden="true">{index}</span>'
+                        f'<h4>{esc(step_title)}</h4></div><div class="cycle-body">', step.line)
+                self.render_children(step, out)
+                out.add('</div><span class="cycle-arrow" aria-hidden="true"></span></li>', step.line)
+            add('</ol><span class="cycle-return" aria-hidden="true"></span></div>'
+                '<p class="cycle-return-note">Then the cycle starts again at step one.</p>')
+            if attrs.get('caption'):
+                add(f'<figcaption>{esc(attrs["caption"])}</figcaption>')
+            add('</figure>')
+        elif tag == 'x-step':
+            fail(self.path, line, 'x-step must be inside x-cycle')
         elif tag == 'x-limit':
             wrap(f'<aside class="limit"><h3>{esc(attr("title"))}</h3><div>', '</div></aside>')
         elif tag == 'x-src':
