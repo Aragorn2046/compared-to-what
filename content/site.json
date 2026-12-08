@@ -1,0 +1,31 @@
+{
+  "title": "Compared to What?",
+  "base_url": "https://compared-to-what.itsmrmetaverse.com/",
+  "description": "A sample framework for putting claims in context.",
+  "booking_url": "https://www.athenas.nl/sprekers/aragorn-meulendijks",
+  "disclaimer": "SAMPLE content only. Figures, source descriptions and quotations are fictional placeholders.",
+  "json_ld": {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    "name": "Compared to What?",
+    "publisher": {"@type": "Person", "name": "Aragorn Meulendijks"}
+  },
+  "nav": [
+    {"label": "Home", "href": "index.html"},
+    {"label": "Other criticisms", "href": "other-criticisms.html"},
+    {"label": "Sources", "href": "index.html#sources"}
+  ],
+  "footer_groups": [
+    {"title": "Explore", "links": [
+      {"label": "Home", "href": "index.html"},
+      {"label": "Other criticisms", "href": "other-criticisms.html"}
+    ]},
+    {"title": "Connect", "links": [
+      {"label": "Keynotes", "href": "https://www.athenas.nl/sprekers/aragorn-meulendijks"}
+    ]}
+  ],
+  "pages": [
+    {"slug": "index", "file": "index.html", "title": "A question of context", "description": "A sample framework for putting claims in context.", "nav_label": "Home"},
+    {"slug": "other-criticisms", "file": "more.html", "title": "Other criticisms", "description": "A second sample page for the context framework.", "nav_label": "Other criticisms"}
+  ]
+}

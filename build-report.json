@@ -1,0 +1,18 @@
+{
+  "facts_used_per_page": {
+    "index": [
+      "sample-one",
+      "sample-two",
+      "sample-three",
+      "sample-five",
+      "sample-four",
+      "sample-six",
+      "sample-seven"
+    ],
+    "other-criticisms": [
+      "sample-seven"
+    ]
+  },
+  "facts_unused": [],
+  "sources_unused": []
+}

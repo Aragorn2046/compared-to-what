@@ -1,0 +1,38 @@
+{
+  "sample-report": {
+    "publisher": "Sample Institute",
+    "title": "SAMPLE report on imagined resource use",
+    "date": "2025-01",
+    "url": "https://example.org/sample-report",
+    "accessed": "2026-12-08",
+    "kind": "sample",
+    "sample": true
+  },
+  "sample-survey": {
+    "publisher": "Sample Survey",
+    "title": "SAMPLE survey of imagined comparisons",
+    "date": "2024-06",
+    "url": "https://example.org/sample-survey",
+    "accessed": "2026-12-08",
+    "kind": "sample",
+    "sample": true
+  },
+  "sample-results": {
+    "publisher": "Sample Lab",
+    "title": "SAMPLE examples of implementation stages",
+    "date": "2025-08",
+    "url": "https://example.org/sample-results",
+    "accessed": "2026-12-08",
+    "kind": "sample",
+    "sample": true
+  },
+  "sample-context": {
+    "publisher": "Sample Archive",
+    "title": "SAMPLE background and context",
+    "date": "2023-02",
+    "url": "https://example.org/sample-context",
+    "accessed": "2026-12-08",
+    "kind": "sample",
+    "sample": true
+  }
+}

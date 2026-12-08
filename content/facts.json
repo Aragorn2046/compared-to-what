@@ -1,0 +1,30 @@
+{
+  "sample-one": {
+    "value": 100, "display": "100 sample units", "unit": "units/year", "year": 2025,
+    "scope": "Imagined activity A", "source": "sample-report", "quote": "SAMPLE: Activity A uses 100 imagined units.", "verdict": "SAMPLE", "sample": true
+  },
+  "sample-two": {
+    "value": 50, "display": "50 sample units", "unit": "units/year", "year": 2025,
+    "scope": "Imagined activity B", "source": "sample-report", "quote": "SAMPLE: Activity B uses 50 imagined units.", "verdict": "SAMPLE", "sample": true
+  },
+  "sample-three": {
+    "value": 25, "display": "25 sample units", "unit": "units/year", "year": "2024-2025",
+    "scope": "Imagined activity C", "source": "sample-survey", "quote": "SAMPLE: Activity C uses 25 imagined units.", "verdict": "SAMPLE", "sample": true
+  },
+  "sample-four": {
+    "value": 10, "display": "10 sample units", "unit": "units/year", "year": 2024,
+    "scope": "Imagined activity D", "source": "sample-survey", "quote": "SAMPLE: Activity D uses 10 imagined units.", "verdict": "SAMPLE", "sample": true
+  },
+  "sample-five": {
+    "value": 2, "display": "2 sample units", "unit": "units/year", "year": 2023,
+    "scope": "Imagined activity E", "source": "sample-context", "quote": "SAMPLE: Activity E uses 2 imagined units.", "verdict": "SAMPLE", "sample": true
+  },
+  "sample-six": {
+    "value": 1000, "display": "1,000 sample units", "unit": "units/year", "year": 2025,
+    "scope": "Imagined larger activity", "source": "sample-results", "quote": "SAMPLE: The larger activity uses 1,000 imagined units.", "verdict": "SAMPLE", "sample": true
+  },
+  "sample-seven": {
+    "value": 1, "display": "1 sample unit", "unit": "units/year", "year": 2023,
+    "scope": "Imagined smallest activity", "source": "sample-context", "quote": "SAMPLE: The smallest activity uses 1 imagined unit.", "verdict": "SAMPLE", "sample": true
+  }
+}
