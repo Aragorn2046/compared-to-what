@@ -1,9 +1,9 @@
 {
   "title": "Compared to What?",
   "base_url": "https://compared-to-what.itsmrmetaverse.com/",
-  "description": "A sample framework for putting claims in context.",
-  "booking_url": "https://www.athenas.nl/sprekers/aragorn-meulendijks",
-  "disclaimer": "SAMPLE content only. Figures, source descriptions and quotations are fictional placeholders.",
+  "description": "What AI and data centers really use, in energy and water, compared with golf courses, leaking pipes, lawns and flights. And what we get for it. Every number with its source.",
+  "booking_url": "https://www.athenas.nl/sprekers/aragorn-meulendijks/",
+  "disclaimer": "This is an argument, built on public data. Every number links to its source and states its year and what it counts. Where a figure is our own arithmetic, the page says so. Found an error? It gets corrected and logged on the corrections page.",
   "json_ld": {
     "@context": "https://schema.org",
     "@type": "WebSite",
@@ -11,21 +11,27 @@
     "publisher": {"@type": "Person", "name": "Aragorn Meulendijks"}
   },
   "nav": [
-    {"label": "Home", "href": "index.html"},
-    {"label": "Other criticisms", "href": "other-criticisms.html"},
-    {"label": "Sources", "href": "index.html#sources"}
+    {"label": "Context", "href": "index.html#context"},
+    {"label": "Priorities", "href": "index.html#priorities"},
+    {"label": "Results", "href": "index.html#results"},
+    {"label": "Flywheel", "href": "index.html#flywheel"},
+    {"label": "Nuclear", "href": "index.html#nuclear"},
+    {"label": "Sources", "href": "index.html#sources"},
+    {"label": "Corrections", "href": "corrections.html"}
   ],
   "footer_groups": [
-    {"title": "Explore", "links": [
-      {"label": "Home", "href": "index.html"},
-      {"label": "Other criticisms", "href": "other-criticisms.html"}
+    {"title": "This site", "links": [
+      {"label": "The argument", "href": "index.html"},
+      {"label": "Corrections", "href": "corrections.html"},
+      {"label": "Sources", "href": "index.html#sources"}
     ]},
-    {"title": "Connect", "links": [
-      {"label": "Keynotes", "href": "https://www.athenas.nl/sprekers/aragorn-meulendijks"}
+    {"title": "Aragorn Meulendijks", "links": [
+      {"label": "itsmrmetaverse.com", "href": "https://www.itsmrmetaverse.com/"},
+      {"label": "Book a keynote", "href": "https://www.athenas.nl/sprekers/aragorn-meulendijks/"}
     ]}
   ],
   "pages": [
-    {"slug": "index", "file": "index.html", "title": "A question of context", "description": "A sample framework for putting claims in context.", "nav_label": "Home"},
-    {"slug": "other-criticisms", "file": "more.html", "title": "Other criticisms", "description": "A second sample page for the context framework.", "nav_label": "Other criticisms"}
+    {"slug": "index", "file": "index.html", "title": "What AI really uses, and what we get for it", "description": "What AI and data centers really use, in energy and water, compared with golf courses, leaking pipes, lawns and flights. And what we get for it. Every number with its source.", "nav_label": "Home"},
+    {"slug": "corrections", "file": "corrections.html", "title": "Corrections", "description": "Every number this site got wrong, what the source really says, and what changed.", "nav_label": "Corrections"}
   ]
 }

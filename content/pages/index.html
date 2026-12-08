@@ -1,75 +1,171 @@
 <section class="hero"><div class="container-wide hero-inner">
-  <p class="eyebrow">A sample framework for perspective</p>
+  <p class="eyebrow">The question the headlines skip</p>
   <h1>Compared<br>to what<span class="hero-mark">?</span></h1>
-  <p class="hero-lead">A better question can change the scale of a debate. This is placeholder content, with fictional figures and sources.</p>
-  <a class="text-link" href="#comparison">Explore the comparison <span aria-hidden="true">↓</span></a>
+  <p class="hero-lead">You've heard that AI and data centers swallow our energy and drain our water. You almost never hear the next sentence: compared to what, and in exchange for what? This page puts the numbers in context, with a source under every one of them.</p>
+  <p class="hero-byline">By <a href="https://www.itsmrmetaverse.com/">Aragorn Meulendijks</a></p>
+  <a class="text-link" href="#context">See the numbers <span aria-hidden="true">↓</span></a>
 </div></section>
 
-<x-section id="kennedy" label="A wider lens" title="A question across time">
-  <p class="prose">Two historical videos sit beside sample quotations. The text below is illustrative and does not quote the speakers.</p>
+<x-section id="kennedy" label="The inspiration" title="The common enemies of man">
+  <p class="prose">Before the data, the framing. In two speeches, President Kennedy laid out the argument that still matters: humanity has common enemies, and the way to fight them is not to slow down, but to go all in.</p>
   <div class="video-grid">
-    <div><x-video youtube="NwM6s55no6U" start="686" title="Historical speech, sample selection"/><x-quote cite="Sample narration" date="Sample date">Sample quotation placeholder for the first video.</x-quote></div>
-    <div><x-video youtube="QXqlziZV63k" start="562" title="Historical speech, second sample selection"/><x-quote cite="Sample narration" date="Sample date">Sample quotation placeholder for the second video.</x-quote></div>
+    <div><x-video youtube="NwM6s55no6U" start="686" title="President John F. Kennedy's Inaugural Address, January 20, 1961"/><x-quote cite="John F. Kennedy, Inaugural Address" date="January 20, 1961">Now the trumpet summons us again, not as a call to bear arms, though arms we need … but a call to bear the burden of a long twilight struggle, year in and year out … a struggle against the common enemies of man: tyranny, poverty, disease and war itself.</x-quote><p class="source-line"><x-src id="jfk-inaugural" year="1961"/></p></div>
+    <div><x-video youtube="QXqlziZV63k" start="562" title="Why go to the moon? John F. Kennedy at Rice University, September 12, 1962"/><x-quote cite="John F. Kennedy, Rice University" date="September 12, 1962">We choose to go to the moon in this decade and do the other things, not because they are easy, but because they are hard, because that goal will serve to organize and measure the best of our energies and skills, because that challenge is one that we are willing to accept, one we are unwilling to postpone, and one which we intend to win, and the others, too.</x-quote><p class="source-line"><x-src id="jfk-rice" year="1962"/></p></div>
   </div>
+  <p class="prose">Kennedy did not wait until space travel was safe, cheap or fully understood. He committed a nation to a technology that was new, dangerous and largely untested, and that much of the scientific establishment doubted. The public doubted it too. When Gallup asked Americans whether the Moon was worth the money, only <x-fact id="apollo-gallup-1961"/> said yes.</p>
+  <p class="prose">And then he did something the critics of his day never did. He put the cost next to something else. The space budget, he said, stood at <x-fact id="apollo-budget-1962"/>:</p>
+  <x-quote cite="John F. Kennedy, Rice University" date="September 12, 1962">a staggering sum, though somewhat less than we pay for cigarettes and cigars every year.</x-quote>
+  <p class="prose">That's the whole method of this page, in one sentence, from a president. Apollo ended up costing <x-fact id="apollo-cost"/>, which is <x-fact id="apollo-cost-2025"/>. At the peak it took <x-fact id="nasa-share-1966"/> of everything the federal government spent and the work of <x-fact id="apollo-workforce"/>.</p>
+  <p class="prose">What came back was not just a flag on the Moon. The same space programme gave us weather satellites <x-src id="nasa-tiros" year="1960"/>, satellite television and telephone links, and the first mass market for the microchip: in a single year the lab that built the Apollo computer used <x-fact id="apollo-chips"/> of all the integrated circuits America produced. And it gave us a generation that wanted to solve problems.</p>
+  <p class="prose">AI is the same kind of bet. The common enemies of man are still here. So the question is not whether AI uses energy and water. Of course it does. The question is the one Kennedy answered for space: compared to what, and for what?</p>
 </x-section>
 
-<x-section id="comparison" label="The sample comparison" title="Start with the scale">
-  <p class="prose">These numbers are invented to show how the components work. The first example is <x-fact id="sample-one"/> and the second is <x-fact id="sample-two" text="50 fictional units"/>.</p>
+<x-section id="context" label="Context first" title="Start with the scale">
+  <p class="prose">Most people hear about the energy and water use of AI from outlets that already dislike it. So the numbers arrive alone, without anything to hold them against. A number without a comparison is not information. It's a mood.</p>
+  <p class="prose">Here's the comparison. All the data centers on Earth, every cloud service, every streaming platform and every AI model together, used <x-fact id="dc-elec"/> of electricity. That is <x-fact id="dc-elec-share"/> of the world's electricity. The AI part of that is <x-fact id="ai-elec"/>, or <x-fact id="ai-elec-share"/>.</p>
   <div class="stats-grid">
-    <x-stat fact="sample-one" label="Imagined activity A" note="Illustrative placeholder"/>
-    <x-stat fact="sample-three" label="Imagined activity C" note="Illustrative placeholder"/>
-    <x-stat fact="sample-five" label="Imagined activity E" note="Illustrative placeholder"/>
+    <x-stat fact="dc-elec-share" label="of world electricity: every data center on Earth" note="AI and everything else"/>
+    <x-stat fact="ai-elec-share" label="of world electricity: AI-focused data centers" note="Hannah Ritchie's estimate from IEA data"/>
+    <x-stat fact="ai-final-energy" label="of the world's final energy: AI" note="Electricity is only one part of all energy"/>
   </div>
-  <x-bars title="A linear comparison" unit="sample units per year" scale="linear" caption="Invented figures, on a shared baseline.">
-    <x-bar fact="sample-one" label="Activity A" tone="gold"/>
-    <x-bar fact="sample-two" label="Activity B" tone="muted"/>
-    <x-bar fact="sample-three" label="Activity C" tone="muted"/>
-    <x-bar fact="sample-four" label="Activity D" tone="muted"/>
-    <x-bar fact="sample-five" label="Activity E" tone="accent"/>
+  <x-bars title="Electricity: who uses what" unit="TWh per year" scale="linear" caption="Bars are drawn to true scale. Different years, as labelled in the sources.">
+    <x-bar fact="elec-world" label="All electricity on Earth" tone="muted"/>
+    <x-bar fact="cooling-elec" label="Air conditioning and fans" tone="muted"/>
+    <x-bar fact="elec-growth-2025" label="Electricity the world ADDED in one year" tone="muted"/>
+    <x-bar fact="dc-elec" label="Every data center on Earth" tone="gold"/>
+    <x-bar fact="ai-elec" label="AI-focused data centers" tone="accent"/>
+    <x-bar fact="bitcoin-elec" label="Bitcoin mining" tone="muted"/>
   </x-bars>
-  <x-bars title="A wider sample range" unit="sample units per year" scale="log" caption="Invented figures across different magnitudes.">
-    <x-bar fact="sample-six" label="Larger activity" tone="gold"/>
-    <x-bar fact="sample-one" label="Activity A" tone="muted"/>
-    <x-bar fact="sample-four" label="Activity D" tone="muted"/>
-    <x-bar fact="sample-seven" label="Smallest activity" tone="accent"/>
+  <p class="prose">Look at the third bar. The world's appetite for electricity grows every year anyway, with or without AI. In one year it grew by <x-fact id="elec-growth-2025"/>, more than every data center on the planet uses. Data centers were <x-fact id="dc-share-growth-2025"/> of that growth. The International Energy Agency expects them to stay <x-fact id="dc-tenth-growth"/> of the growth to the end of this decade, behind industrial motors, air conditioning and electric cars.</p>
+  <x-quote cite="Hannah Ritchie, Sustainability by Numbers" date="May 5, 2026">Electricity is just a subset of total energy use, so data centres consume less than 0.5% of final energy, and AI less than 0.2%. That's useful to keep in mind: the AI debate is an electricity one, not an energy one.</x-quote>
+  <p class="source-line"><x-src id="ritchie-2026" year="2026"/></p>
+
+  <h3 class="subhead">And the water</h3>
+  <p class="prose">There's a number floating around that says American golf courses use sixty-four times more water than all the data centers in the world. I repeated it myself. Then I had it checked, and it doesn't hold. Nobody could find who first published it, and the arithmetic only works if you compare golf with one single company, Google, instead of with every data center there is. So I've thrown it out. Here's what the sources do say.</p>
+  <p class="prose">Golf courses in the United States put <x-fact id="golf-us-water"/> of water on their grass in a year. Every data center in the United States together consumes <x-fact id="dc-us-water-onsite"/> on site.</p>
+  <x-ratio a="golf-us-water" b="dc-us-water-onsite" text="American golf courses, compared with the on-site water of every American data center."/>
+  <p class="prose">A data center also uses water indirectly, because power plants need water to make its electricity. Count that too, for the whole world, and add the factories that make the chips. The International Energy Agency arrives at <x-fact id="dc-global-water"/> for every data center on Earth.</p>
+  <x-ratio a="golf-us-water" b="dc-global-water" text="Golf in one country, compared with every data center in the world, power plants and chip factories included."/>
+  <p class="prose">So the honest number is not sixty-four. It's thirty for the like-for-like American comparison and between three and four for the widest one. It's still golf. One sport, in one country.</p>
+  <x-bars title="Water in the United States" unit="billion litres per year" scale="linear" caption="Bars are drawn to true scale. Golf, lawns and leaks are water applied or lost. Data-center figures are water consumed. Years differ, as labelled in the sources.">
+    <x-bar fact="lawns-us-water" label="Watering gardens and lawns at home" tone="muted"/>
+    <x-bar fact="leaks-us" label="Treated drinking water lost from leaking pipes" tone="muted"/>
+    <x-bar fact="golf-us-water" label="Golf courses" tone="muted"/>
+    <x-bar fact="dc-us-water-total" label="All data centers, power plants included" tone="gold"/>
+    <x-bar fact="dc-us-water-onsite" label="All data centers, on site" tone="accent"/>
   </x-bars>
-  <x-ratio a="sample-one" b="sample-five" text="in this fictional comparison."/>
-  <x-limit title="What this comparison does not show"><p>The figures are placeholders. Real comparisons need matching scope, units, years and a clear boundary.</p></x-limit>
+  <x-bars title="Every data center on Earth, next to two everyday things" unit="billion litres per year" scale="linear" caption="Bars are drawn to true scale. Golf is water applied, leaks are treated water lost, data centers are water consumed with power plants and chip factories included. Years differ, as labelled in the sources.">
+    <x-bar fact="golf-us-water" label="Golf courses, United States only" tone="muted"/>
+    <x-bar fact="dc-global-water-2030" label="Every data center on Earth, projected for the end of the decade" tone="gold"/>
+    <x-bar fact="leaks-england" label="Leaking pipes, England only" tone="muted"/>
+    <x-bar fact="dc-global-water" label="Every data center on Earth, today" tone="gold"/>
+    <x-bar fact="google-water-2025" label="All of Google" tone="accent"/>
+  </x-bars>
+  <p class="prose">Read that last chart slowly. The drinking water that leaks out of England's pipes, after we paid to clean it, is more than every data center on Earth consumes. Worldwide the pipes lose <x-fact id="leaks-global"/> a year. That bar would not fit on your screen.</p>
+  <x-ratio a="leaks-global" b="dc-global-water" text="Treated water lost from the world's pipes, compared with the water consumed by every data center on Earth."/>
+  <p class="prose">Farming takes <x-fact id="agri-water"/> of all the fresh water humanity withdraws, out of a total of <x-fact id="world-water-total"/>. The river and groundwater that goes into meat and dairy alone is <x-fact id="animal-blue-water"/> a year. That total has grown by <x-fact id="water-growth"/> for decades. The growth alone, in a single year, is many times what data centers consume.</p>
+
+  <h3 class="subhead">What one question costs</h3>
+  <p class="prose">Google measured it across its whole fleet. A typical text question to its AI takes <x-fact id="prompt-energy"/> of electricity and <x-fact id="prompt-water"/> of water. An hour of streaming a series takes <x-fact id="streaming-hour"/>, screen included. That's a few hundred questions.</p>
+  <p class="prose">Now the comparison I like most, because I get this one in person. People fly to a conference to tell a room that AI is bad for the planet. One economy seat from Amsterdam to New York and back burns the energy of <x-fact id="flight-prompts"/> AI text questions. That's our own calculation from the British government's flight factors and Google's measured figure, and the arithmetic is in the source list. Thirteen million. For one seat.</p>
+  <p class="prose">Or take the small stuff we order from the other side of the world because it's cheap. Europe imported <x-fact id="eu-parcels"/> low-value parcels in a year. Fly one of them in, a light one, and you've used the energy of <x-fact id="parcel-prompts"/> AI questions.</p>
+  <x-limit title="What these comparisons do not show"><p>They compare different kinds of things, and I'd rather say so than have you find out. Golf and lawn figures are water applied to the ground, and about a fifth of golf's water is recycled. Data-center figures are water consumed. The flight and parcel figures are jet fuel, the prompt figure is electricity for a simple text question, and neither side counts everything: no phone, no network, no training of the model. Long reasoning, images and video take far more than a text question. The per-prompt numbers come from the companies themselves. None of this makes the totals small. It makes them comparable.</p></x-limit>
 </x-section>
 
-<x-section id="results" label="From idea to practice" title="Different stages of progress">
-  <p class="prose">The following cards show the design only. They are not claims about actual products.</p>
+<x-section id="priorities" label="Priorities" title="There is no world without energy and water">
+  <p class="prose">Is this whataboutism? A little. And it matters anyway, because it's how you set priorities.</p>
+  <p class="prose">There can be no world in which we use no energy and no water. That is impossible. So the real question is what we want to use them for. We should always put first the things with the highest return for the welfare, the comfort and the success of humanity, now and in the future. The future part matters most, because an investment today can balloon into something enormous later.</p>
+  <p class="prose">I think we can all agree a golf course is not going to take us there. Golf courses do not lead to better golf courses that lead to cancer vaccines, Parkinson's cures, technologies that take microplastics out of the environment, or technologies that help people live healthier, go to space, mine asteroids, keep people out of war and create peace and prosperity. Golf courses do not do that.</p>
+  <p class="prose">AI can. And for AI we need data centers.</p>
+  <p class="prose">I'm not asking anyone to give up golf. I'm asking for the same standard. If thirty times the water is fine for a sport, the question for data centers can't be "why do they use any?" It has to be "what do we get for it?" So let's look at what we get.</p>
+</x-section>
+
+<x-section id="results" label="What we get for it" title="The return, with its real status">
+  <p class="prose">This is where it's tempting to oversell, so every card below carries a label that says how far the thing really is: in use today, in clinical trials, or still in the lab. Where a result is small or early, the card says so.</p>
   <x-results>
-    <x-result title="Sample in use" stage="deployed" source="sample-results" year="2025"><p>Illustrative deployment placeholder.</p></x-result>
-    <x-result title="Sample approved" stage="approved" source="sample-results" year="2025"><p>Illustrative approval placeholder.</p></x-result>
-    <x-result title="Sample in trials" stage="trials" source="sample-results" year="2025"><p>Illustrative trial placeholder.</p></x-result>
-    <x-result title="Sample research" stage="research" source="sample-results" year="2025"><p>Illustrative research placeholder.</p></x-result>
+    <x-result title="The shape of every known protein" stage="deployed" source="nobel-2024" year="2024"><p>AlphaFold predicted the structure of virtually all 200 million proteins known to science and gave them away. More than two million researchers in 190 countries have used it. It won the 2024 Nobel Prize in Chemistry. Working out one structure in the lab used to take a year or more.</p></x-result>
+    <x-result title="Breast cancer screening that finds more" stage="deployed" source="lund-masai-2025" year="2025"><p>In a randomised Swedish trial with about 106,000 women, screening with AI support found 29 per cent more cancers, while the radiologists' reading workload fell by 44 per cent.</p></x-result>
+    <x-result title="The same result across a whole country" stage="deployed" source="praim-2025" year="2025"><p>Germany's national screening programme: 463,094 women, 119 radiologists. With AI support the detection rate was 17.6% higher, with no rise in false alarms. Real-world data, not a randomised trial.</p></x-result>
+    <x-result title="Catching sepsis earlier" stage="deployed" source="trews-2022" year="2022"><p>An early-warning system watched 590,736 patients in five American hospitals. When doctors confirmed its alert within three hours, deaths in hospital were 18.7% lower in relative terms. An observational study, so it shows a strong link, not final proof.</p></x-result>
+    <x-result title="Eyesight saved where no eye doctor is" stage="deployed" source="google-arda-2024" year="2024"><p>AI that reads retina photos for diabetic eye disease has supported more than 600,000 screenings in clinics in India, Thailand and elsewhere. Google's own figure.</p></x-result>
+    <x-result title="Weather forecasts for a thousandth of the energy" stage="deployed" source="ecmwf-2025" year="2025"><p>Europe's weather centre now runs an AI forecast model in daily operation. It beats the physics-based model on many measures, by up to 20% on tropical cyclone tracks, and making a forecast takes about 1,000 times less energy.</p></x-result>
+    <x-result title="Flood warnings for 700 million people" stage="deployed" source="google-floods-2024" year="2024"><p>AI flood forecasts now reach people in over 100 countries, up to seven days ahead, including rivers that have no measuring stations. Google's own reach figure. Reach is not the same as lives saved.</p></x-result>
+    <x-result title="A cancer vaccine made for one patient" stage="trials" source="merck-2026" year="2026"><p>A vaccine designed by computer from each patient's own tumour cut the risk of melanoma returning or killing by 49% over five years in a mid-stage trial. In August 2026 it met its goals in a final-stage trial with 1,137 patients. It is not approved yet.</p></x-result>
+    <x-result title="The same idea against pancreatic cancer" stage="trials" source="pancreas-2025" year="2025"><p>Sixteen patients got a personalised vaccine after surgery. In the eight whose immune system responded, the cancer had mostly not returned after 3.2 years. In the other eight it came back after a median of 13.4 months. Very early, very small, and worth watching.</p></x-result>
+    <x-result title="A drug found and designed by AI" stage="trials" source="rentosertib-2025" year="2025"><p>For the lung disease IPF, generative AI found both the target and the molecule. In a 12-week trial with 71 patients, lung capacity rose by 98.4 mL on the highest dose and fell by 20.3 mL on placebo. A signal, not yet proof. No AI-discovered drug has been approved so far.</p></x-result>
+    <x-result title="Antibiotics that never existed" stage="research" source="mit-antibiotics-2025" year="2025"><p>MIT researchers had generative AI design more than 36 million possible compounds. One of them cleared drug-resistant gonorrhoea in mice, through a mechanism no existing antibiotic uses. Human trials have not started.</p></x-result>
+    <x-result title="Parkinson's: a faster hunt, not yet a cure" stage="research" source="cambridge-parkinsons-2024" year="2024"><p>There is no cure. What exists: Cambridge researchers used machine learning to make the first step of the drug hunt ten times faster and a thousand times cheaper. A separate small study found a blood test that flags risk up to seven years before symptoms.</p></x-result>
+    <x-result title="An enzyme that eats plastic" stage="research" source="utaustin-petase-2022" year="2022"><p>A machine-learning model designed an enzyme that breaks PET plastic down to its building blocks, in some cases in as little as 24 hours. That's in the lab. Cleaning microplastics out of oceans and bodies is still a goal, not a result.</p></x-result>
+    <x-result title="New materials by the hundred thousand" stage="research" source="gnome-2023" year="2023"><p>An AI system predicted 380,000 stable new crystal structures, candidates for better batteries, solar cells and chips. Independent labs had made 736 of them at the time of publication. Predicted is not the same as proven useful.</p></x-result>
   </x-results>
+  <x-limit title="What is still a vision"><p>I named cures for Parkinson's, cancer vaccines, removing microplastics, going to space and mining asteroids. Honest status: the cancer vaccines are the furthest along and in final-stage trials. Parkinson's has faster research but no cure. Microplastics has a lab enzyme. Asteroid mining has not happened. These are the reasons to build, not things already built. I'd rather tell you that than have a critic tell you.</p></x-limit>
 </x-section>
 
-<x-section id="timeline" label="A longer view" title="Context takes time">
+<x-section id="flywheel" label="The flywheel" title="The thing that uses the energy is also the thing that saves it">
+  <p class="prose">Here's what the critics miss completely. Golf courses will not create smarter golf courses that use less water. AI does exactly that for data centers. It designs its own chips, tunes its own cooling and rewrites its own software. Smarter AI leads to faster AI, cheaper AI and leaner AI.</p>
+  <div class="stats-grid">
+    <x-stat fact="prompt-33x" label="less energy for a typical Gemini text question, in one year" note="Google's own measurement"/>
+    <x-stat fact="inference-280" label="cheaper to run an AI system of a fixed quality, in two years" note="Stanford AI Index"/>
+    <x-stat fact="ecmwf-energy" label="less energy per weather forecast with the AI model" note="ECMWF"/>
+  </div>
+  <p class="prose">In one year the energy for a typical text question to Google's AI fell <x-fact id="prompt-33x"/>. AI hardware gets <x-fact id="hardware-40"/> more energy-efficient. The International Energy Agency says energy use per AI task has been dropping by <x-fact id="task-energy"/>.</p>
+  <p class="prose">And AI does part of that work itself. A DeepMind system cut the energy for cooling in Google's data centers by <x-fact id="cooling-40"/>. Another AI system found a smarter way to schedule computing jobs that gives Google back <x-fact id="alphaevolve-compute"/> of all its computing power, every day. AI now lays out parts of Google's own AI chips <x-src id="alphachip-2024" year="2024"/>, and the newest of those chips is <x-fact id="ironwood-30x"/> more power-efficient than the first one.</p>
+  <p class="prose">Water follows the same curve. Microsoft's first data centers used <x-fact id="msft-wue-first"/>. Its fleet now runs at <x-fact id="msft-wue-2025"/>. Amazon improved its figure by <x-fact id="aws-wue"/> in four years.</p>
+  <p class="prose">We've seen this film before. In the eight years before the AI boom, the computing work done in data centers grew by <x-fact id="masanet-compute"/>. Their energy use grew by <x-fact id="masanet-energy"/>.</p>
+  <p class="prose">Then there's what AI saves everywhere else. The International Energy Agency counts well-documented AI uses that could save <x-fact id="ai-savings"/>. That's more energy than data centers use.</p>
+  <x-limit title="The honest limit"><p>Efficiency per question is not the same as total use. Totals are still rising, because we ask far more questions: data-center electricity grew by a sixth in a single year, and the same agency that counts the savings also warns that an AI-driven economic boost could raise world energy demand by a few per cent. The flywheel doesn't make the footprint vanish. It means every unit of energy buys more intelligence each year. No golf course does that.</p></x-limit>
+</x-section>
+
+<x-section id="nuclear" label="The lesson" title="We have stood at this crossroads before">
+  <p class="prose">We now stand where nuclear energy stood in the early eighties. Because of fear, protest and NIMBY politics, it got pushed aside in most of the West. It's worth looking at exactly what happened, because we're about to do it again.</p>
   <x-timeline>
-    <x-event year="1979" title="A sample starting point"><p>Placeholder event.</p></x-event>
-    <x-event year="1990" title="A sample shift"><p>Placeholder event.</p></x-event>
-    <x-event year="2005" title="A sample milestone"><p>Placeholder event.</p></x-event>
-    <x-event year="2025" title="A sample present"><p>Placeholder event.</p></x-event>
+    <x-event year="1979" title="Three Mile Island"><p>A partial meltdown in Pennsylvania. Nobody died and nobody was injured. The fear was real, and it spread.</p></x-event>
+    <x-event year="1980s" title="The West stops building"><p>In the United States, <x-fact id="us-cancelled"/> were cancelled. Worldwide, new reactor construction starts fell from <x-fact id="starts-1970s"/> in the seventies to <x-fact id="starts-1980s"/> in the eighties and <x-fact id="starts-1990s"/> in the nineties.</p></x-event>
+    <x-event year="1996" title="The peak"><p>Nuclear's share of the world's electricity tops out at <x-fact id="nuclear-share-1996"/>. Today it's <x-fact id="nuclear-share-2025"/>.</p></x-event>
+    <x-event year="2011" title="Fukushima"><p>An earthquake and a tsunami cause three meltdowns. One death has been officially attributed to radiation. The evacuation and the years of displacement are linked to <x-fact id="fukushima-related"/> deaths in the prefecture. UN scientists found no health effects in residents that could be attributed to radiation <x-src id="unscear-2021" year="2021"/>.</p></x-event>
+    <x-event year="2026" title="The return"><p><x-fact id="triple-pledge"/> now back a pledge to triple nuclear power. Finland has licensed the world's first permanent repository for spent fuel, built for <x-fact id="finland-repository"/>.</p></x-event>
   </x-timeline>
-  <p class="prose">A sample source for a non-numeric statement. <x-src id="sample-context" year="2023"/></p>
+  <p class="prose">Was the fear justified by the numbers? Count the deaths per unit of electricity, accidents and air pollution together, Chernobyl and Fukushima included.</p>
+  <x-bars title="Deaths per unit of electricity" unit="deaths per TWh" scale="linear" caption="Bars are drawn to true scale. Accidents and air pollution. The nuclear figure includes Chernobyl and Fukushima.">
+    <x-bar fact="deaths-coal" label="Coal" tone="muted"/>
+    <x-bar fact="deaths-oil" label="Oil" tone="muted"/>
+    <x-bar fact="deaths-gas" label="Natural gas" tone="muted"/>
+    <x-bar fact="deaths-hydro" label="Hydropower" tone="muted"/>
+    <x-bar fact="deaths-wind" label="Wind" tone="muted"/>
+    <x-bar fact="deaths-nuclear" label="Nuclear" tone="gold"/>
+    <x-bar fact="deaths-solar" label="Solar" tone="muted"/>
+  </x-bars>
+  <p class="prose">Nuclear is about as safe as wind and solar, and hundreds of times safer than coal. Researchers at NASA and Columbia University calculated what the reactors we did build were worth: they prevented <x-fact id="nuclear-prevented"/> deaths from air pollution and <x-fact id="nuclear-co2"/> of greenhouse gases, because that electricity would otherwise have come mostly from coal. Now think about the reactors we didn't build.</p>
+  <p class="prose">And the waste, the thing everyone was most afraid of? Today's standard reactors use <x-fact id="uranium-used"/> of the uranium we dig up, and <x-fact id="fuel-energy-left"/> of the energy is still in the fuel when it comes out. That "waste" can be recycled into new fuel. France already makes <x-fact id="france-mox"/> of its nuclear electricity that way. All the spent fuel America has produced in seventy years, <x-fact id="us-spent-fuel"/>, would fit on one football field, stacked less than ten yards high.</p>
+  <x-limit title="Said carefully"><p>The waste problem is small, contained and getting solved. It is not gone. Worldwide <x-fact id="spent-fuel-reprocessed"/> of spent fuel have ever been recycled, recycling costs more than storage, and the Finnish repository has its licence but has not started burying fuel yet. Fear was also not the only reason the building stopped: high costs, high interest rates and slower growth in electricity demand played their part. What the record shows is that the thing people feared most turned out to be one of the safest ways we have to make power, and that it took forty years to find our way back.</p></x-limit>
+  <p class="prose">That's the lesson. If we treat AI and data centers the way we treated nuclear power, it'll take us another forty years to get back to where we could have been. Forty years of cures we didn't find and problems we didn't solve. The better road is to keep building and fix the real problems as we go.</p>
 </x-section>
 
-<x-section id="updates" label="The record" title="Changes and corrections">
-  <p class="prose">Sample entries show how updates stay visible.</p>
+<x-section id="critics" label="Fair is fair" title="Where the critics have a point">
+  <p class="prose">A page that asks for context has to give all of it. The global numbers are small. The local ones are not always small, and that's where the real problems are.</p>
+  <p class="prose">Data centers cluster. In Ireland they take <x-fact id="ireland-share"/> of the metered electricity. In Virginia it's <x-fact id="virginia-share"/>. In the United States as a whole they used <x-fact id="us-dc-2023"/> of all electricity, and a government lab expects <x-fact id="us-dc-2028"/> within a few years. They are <x-fact id="us-half-growth"/> of the growth in American electricity demand. If you live next to that, "half a per cent worldwide" is not your experience.</p>
+  <p class="prose">Water is local too. Around Phoenix, in a desert, water for data-center cooling is projected to rise by <x-fact id="phoenix-water"/>. Almost half of Microsoft's water consumption, <x-fact id="msft-stress"/>, comes from areas under water stress. And the totals grow: Google's water consumption went from <x-fact id="google-water-2024"/> to <x-fact id="google-water-2025"/> in a year.</p>
+  <p class="prose">The friendly per-question numbers are for simple text. A model in reasoning mode uses on average <x-fact id="reasoning-30x"/> more energy, and usage explodes: the amount of text Google's systems process grew <x-fact id="tokens-7x"/> in a year. One projection has the water withdrawn for AI worldwide at <x-fact id="ai-water-2027"/>, which is more than American golf.</p>
+  <p class="prose">None of that is an argument to stop. All of it is an argument to build well: put data centers where the power is clean and the water is plentiful, use cooling that doesn't evaporate drinking water, make the operators pay for the grid they need, and make them publish their numbers. Those are engineering problems and policy problems. We know how to solve those.</p>
+</x-section>
+
+<x-section id="updates" label="The record" title="What changed on this page">
+  <p class="prose">This site first went up in the spring. Since then every number on it was checked against its original source. A lot of them did not survive. The most important corrections are below, and <a href="corrections.html">the full list is on the corrections page</a>.</p>
   <x-changelog>
-    <x-change date="2026-12-08" item="Sample comparison" before="Draft" now="Example"/>
-    <x-change date="2026-11-15" item="Sample source" before="Pending" now="Added"/>
-    <x-change date="2026-10-01" item="Sample wording" before="Earlier example" now="Current example"/>
+    <x-change date="2026-12-08" item="Golf against data centers" before="64 times the water of all data centers in the world (never on the site, but said in talks)" now="About 30 times US data centers on site, about 3.6 times every data center worldwide with power plants and chip factories"/>
+    <x-change date="2026-12-08" item="Data centers' share of electricity" before="0.5% of global electricity" now="Around 1.5% for all data centers. Around 0.5% is the AI part only"/>
+    <x-change date="2026-12-08" item="Nuclear deaths prevented" before="1.8 million deaths the United States would have avoided without the slowdown (UC Berkeley)" now="1.84 million deaths prevented worldwide by the reactors that did run (NASA and Columbia University)"/>
+    <x-change date="2026-12-08" item="Nuclear against solar" before="Safer than solar" now="About as safe as wind and solar, hundreds of times safer than coal"/>
+    <x-change date="2026-12-08" item="What the space race gave us" before="GPS" now="Removed. GPS was a later military programme. Weather and communication satellites and the microchip market stay"/>
+    <x-change date="2026-12-08" item="Kennedy quotations" before="Two cuts not marked" now="Cuts marked, and the Rice sentence quoted to its end"/>
+    <x-change date="2026-12-08" item="Fourteen criticism cards" before="Answers on jobs, bias, safety and more" now="Taken offline: too many of their numbers did not match their sources"/>
   </x-changelog>
 </x-section>
 
 <section class="section"><div class="container"><x-cta>
-  <p class="eyebrow">Keep asking</p>
-  <h2>Make room for perspective.</h2>
-  <p>Explore the sample sources or continue to the next page.</p>
-  <div class="cta-actions"><a class="button" href="#sources">See the sources</a><a class="button button-secondary" href="other-criticisms.html">Other criticisms</a></div>
+  <p class="eyebrow">The challenge</p>
+  <h2>Next time you hear a number, ask the question.</h2>
+  <p>Compared to what? And for what? If the answer survives, good. If it doesn't, you've just saved yourself from a mood dressed up as a fact. Check ours too. Every source is below.</p>
+  <div class="cta-actions"><a class="button" href="#sources">Check the sources</a><a class="button button-secondary" href="https://www.athenas.nl/sprekers/aragorn-meulendijks/">Book this as a keynote</a></div>
 </x-cta></div></section>
 <x-sources/>
