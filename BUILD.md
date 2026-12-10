@@ -11,7 +11,7 @@ python3 -m unittest discover tests
 
 A build validates the inputs and writes `index.html`, one `<slug>.html` per other page, and `build-report.json`. Edit files in `content/`, not the generated pages. `--lint` validates without changing site files. `--check` builds in a temporary directory, compares the results with the files in the worktree, and reports missing, changed, or obsolete generated pages. Commit the generated files with their inputs when the lead is ready to do so.
 
-**All included facts, source descriptions, and quotations are fictional samples.** Replace them before publication. Lint prints every sample fact ID. Run `python3 build.py --lint --strict` before shipping: it fails while any fact has `"sample": true`.
+The build uses the real facts, sources, and quotations in `content/`, checks its inputs, and does not include sample pages. Lint prints every sample fact ID. Run `python3 build.py --lint --strict` before shipping: it fails while any fact has `"sample": true`.
 
 ## Add a source
 

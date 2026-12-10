@@ -516,7 +516,7 @@ class PageRenderer:
                 result.append('</ul>')
             result.append('</li>')
         result.append('</ol></div></section>')
-        return ''.join(result)
+        return '\n'.join(result)
 
 
 def parse_page(data, page):
