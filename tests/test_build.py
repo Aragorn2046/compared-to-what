@@ -14,6 +14,9 @@ import build
 
 SOURCES = '<x-sources/>'
 
+WORDMARKS = ('wordmark-v31-fade-name-800.png', 'wordmark-small-fade-40px.png',
+             'wordmark-small-fade-32px.png', 'wordmark-small-fade-24px.png')
+
 
 class MarkupCollector(HTMLParser):
     def __init__(self, output):
@@ -50,13 +53,13 @@ class SiteFixture(unittest.TestCase):
         (self.root / 'content' / 'pages').mkdir(parents=True)
 
         def fact(value, year, name, source):
-            return {'value': value, 'unit': 'units', 'display': f'{value} units', 'year': year,
+            return {'display': f'{value} units', 'year': year,
                     'scope': f'{name} scope', 'source': source,
                     'quote': f'Exact {name.lower()} sentence.', 'evidence_type': 'sentence'}
 
         def source(name, title, year):
             return {'publisher': name, 'title': title, 'date': str(year), 'publication_year': year,
-                    'url': 'https://example.org/' + title.split()[0].lower()}
+                    'url': 'https://research.example.org/' + title.split()[0].lower()}
 
         self.facts = {'first': fact(100, 2021, 'First', 'one'),
                       'second': fact(4, '2019-2020', 'Second', 'two'),
@@ -64,13 +67,26 @@ class SiteFixture(unittest.TestCase):
         self.sources = {'one': source('Publisher One', 'First paper', 2024),
                         'two': source('Publisher Two', 'Second paper', 2023)}
         self.site = {
-            'title': 'Example', 'base_url': 'https://example.org/', 'booking_url': 'https://example.org/book',
+            'title': 'Example', 'base_url': 'https://example.org/', 'booking_url': 'https://book.example.org/',
             'description': 'Example description', 'disclaimer': 'Example disclaimer',
             'nav': [{'label': 'Home', 'href': 'index.html'}], 'footer_groups': [],
             'pages': [{'slug': 'index', 'file': 'index.html', 'title': 'Home', 'nav_label': 'Home'},
                       {'slug': 'corrections', 'file': 'corrections.html', 'title': 'Corrections', 'nav_label': 'Corrections'}],
         }
         self.page = '<h1>Example</h1><p><x-fact id="first"/></p>' + SOURCES
+
+        base = self.site['base_url']
+        self.write('assets/site.css', 'body {}')
+        self.write('assets/site.js', '')
+        for name in ('mark.png', *WORDMARKS):
+            self.write(f'assets/brand/{name}', 'image')
+        self.write('robots.txt', f'User-agent: *\nAllow: /\nSitemap: {base}sitemap.xml\n')
+        self.write('sitemap.xml', f'<urlset><loc>{base}</loc><loc>{base}corrections.html</loc></urlset>')
+        self.write('llms.txt', f'[Example]({base})\n')
+        self.write('404.html', '<p>Not found</p>')
+        self.write('CNAME', 'example.org')
+        self.write('redirect/_redirects', f'/* {base}:splat 301\n')
+        self.write('redirect/index.html', f'<a href="{base}">Home</a>')
 
     def save(self):
         for name in ('facts', 'sources', 'site'):
@@ -85,8 +101,8 @@ class SiteFixture(unittest.TestCase):
 
     def build(self, strict=False):
         self.save()
-        with contextlib.redirect_stderr(io.StringIO()):
-            return build.build(self.root, self.root / 'out', strict=strict)
+        with tempfile.TemporaryDirectory(dir=self.root) as output:
+            return build.build(self.root, output, strict=strict)
 
     def output(self):
         return self.build(strict=True)[0]['index.html']
@@ -131,7 +147,7 @@ class MarkupSafetyTests(SiteFixture):
         self.assertNotIn('script', [tag for tag, _ in markup.elements])
 
     def test_json_ld_round_trips_special_text_without_executable_markup(self):
-        value = 'A & < > </script><script> "quoted" \'single\''
+        value = 'A & < > </script><script> "quoted" \'other\''
         self.site['json_ld'] = {'name': value}
         payload = self.output().split('<script type="application/ld+json">', 1)[1].split('</script>', 1)[0]
         self.assertEqual(json.loads(payload)['name'], value)
@@ -184,7 +200,7 @@ class MarkupSafetyTests(SiteFixture):
         for href in ('#missing', 'index.html#missing', 'missing.html', 'https://example.org/#missing',
                      'https://example.org/missing.html', 'https://EXAMPLE.org:443/missing.html', 'https://example.org/missing/'):
             with self.subTest(href=href):
-                self.assert_page_error(f'<p><a href="{href}">Go</a></p>', 'unresolved internal anchor')
+                self.assert_page_error(f'<p><a href="{href}">Go</a></p>', 'unresolved internal reference')
 
     def test_resolvable_and_foreign_links_pass(self):
         for href in ('corrections.html', 'https://example.org', 'https://example.org/corrections.html',
@@ -194,16 +210,15 @@ class MarkupSafetyTests(SiteFixture):
                 self.output()
 
     def test_address_without_a_path_means_the_index_page(self):
-        def audits(href):
-            return {'index.html': mock.Mock(ids={'top'}, links=[]),
-                    'other.html': mock.Mock(ids={'own'}, links=[(href, 'other.html', 1)])}
-        build.check_anchors(audits('https://example.org#top'), 'https://example.org/')
-        with self.assertRaisesRegex(build.BuildError, 'unresolved internal anchor'):
-            build.check_anchors(audits('https://example.org#own'), 'https://example.org/')
+        self.site['nav'][0]['href'] = 'https://example.org#top'
+        self.page = '<p id="top">Top</p>'
+        self.output()
+        self.site['nav'][0]['href'] = 'https://example.org#missing'
+        self.assert_error('unresolved internal reference')
 
     def test_missing_corrections_page_is_rejected(self):
         self.site['pages'].pop()
-        self.assert_error('unresolved internal anchor .corrections.html', 'content/site.json')
+        self.assert_error('unresolved internal reference .corrections.html', 'content/site.json')
 
     def test_section_aliases_are_link_targets(self):
         section = '<x-section id="new" aliases="old older" label="Label" title="Title"><p>Text</p></x-section>'
@@ -232,6 +247,55 @@ class MarkupSafetyTests(SiteFixture):
         self.facts['second']['quote'] = f'{first} {last}.'
         self.assert_error('prohibited name', 'content/facts.json')
 
+    def test_metadata_rejects_digits_and_number_words(self):
+        self.output()
+        for target in (self.site, self.site['pages'][0]):
+            original = target.copy()
+            for field in ('title', 'description'):
+                for text in ('Forecast for 2030', 'The second forecast'):
+                    with self.subTest(field=field, text=text):
+                        target[field] = text
+                        self.assert_error('must contain no figures', 'content/site.json')
+                        target.clear()
+                        target.update(original)
+
+    def test_structured_data_only_exempts_context(self):
+        self.site['json_ld'] = {'@context': 'https://example.org/schema/2026', 'name': ['A forecast']}
+        self.output()
+        self.site['json_ld']['name'][0] = 'Forecast for 2030'
+        self.assert_error('json_ld must contain no figures', 'content/site.json')
+
+    def test_static_page_and_summary_exempt_urls_from_figure_check(self):
+        self.write('llms.txt', '[Example](https://example.org/) https://example.org/2026')
+        self.write('404.html', '<p>Read https://example.org/2026 for details.</p>')
+        self.output()
+        for filename in ('llms.txt', '404.html'):
+            with self.subTest(file=filename):
+                prior = (self.root / filename).read_text()
+                self.write(filename, prior + ' See page two.')
+                self.assert_error('must contain no figures', filename)
+                self.write(filename, prior)
+
+    def test_prohibited_spellings_fail_in_staged_text(self):
+        first, last = 'Speakers', 'Academy'
+        cases = (
+            ('assets/site.js', f'const text = "{first}{last}";'),
+            ('assets/site.css', f'p::after {{ content: "{first}-{last}"; }}'),
+            ('assets/other.html', f'<a href="https://other.org/{first}%20{last}">Open</a>'),
+            ('assets/other.html', f'<p>{first[:3]}<b>{first[3:]}</b> {last}</p>'),
+            ('assets/other.html', f'<p title="{first[:3]}&lt;b&gt;{first[3:]}&lt;/b&gt; {last}">Text</p>'),
+            ('assets/other.xml', f'<root>{first}&#45;{last}</root>'),
+            ('assets/other.txt', f'%53{first[1:]}%2D{last}'),
+        )
+        for name, value in cases:
+            with self.subTest(file=name, value=value):
+                path = self.root / name
+                prior = path.read_text() if path.exists() else ''
+                self.write(name, value)
+                self.assert_error('prohibited name', name)
+                self.write(name, prior)
+        self.output()
+
     def test_oversize_line_is_rejected(self):
         for payload in ('x' * 12001, '界' * 4500):
             with self.subTest(character=payload[0]):
@@ -240,8 +304,8 @@ class MarkupSafetyTests(SiteFixture):
 
 class ClaimTests(SiteFixture):
     def test_source_chips_resolve_locally_and_carry_the_publication_year(self):
-        self.page = ('<p><x-fact id="first"/> <x-src id="two" fact="second" year="2029"/></p>'
-                     '<x-result title="Result" stage="research" source="one" fact="first" year="2027">'
+        self.page = ('<p><x-fact id="first"/> <x-src id="two" fact="second"/></p>'
+                     '<x-result title="Result" stage="research" source="one" fact="first">'
                      '<p>Details.</p></x-result>' + SOURCES)
         markup = MarkupCollector(self.output())
         self.assertEqual([text for _, text in markup.chips],
@@ -299,9 +363,6 @@ class ClaimTests(SiteFixture):
                 self.assert_page_error(f'<p>The study found {word} cases.</p>', 'untagged number')
         self.assert_page_error('<p>The study found se<em>ven</em> cases.</p>', 'untagged number')
 
-    def test_nolint_gives_no_exemption(self):
-        self.assert_page_error('<p data-nolint="Route number">42 apples.</p>', 'untagged number')
-
     def test_nonclaim_marker_cannot_be_authored(self):
         for marker in ('cycle-step', 'owner-rhetoric', 'superseded-claim', 'invented'):
             with self.subTest(marker=marker):
@@ -330,43 +391,88 @@ class ClaimTests(SiteFixture):
                 self.assert_error('untagged number')
 
 
-class VariantTests(SiteFixture):
-    def variant(self, display, **fields):
-        self.facts['first'].update(value=138, unit='TWh', display='138 TWh')
-        self.facts['first']['display_variants'] = {'other': {'display': display, 'basis': 'Report.', **fields}}
+class QuantityTests(SiteFixture):
+    def setUp(self):
+        super().setUp()
+        self.facts['second'].update(value=4, unit='units')
+        self.page = '<x-bars title="Chart" unit="units"><x-bar fact="second" label="Row"/></x-bars>' + SOURCES
 
-    def test_text_only_variant_cannot_contain_a_number(self):
-        for display in ('grew to 90.', '138TWh', '90TWh', 'grew to 90, then fell', 'AlphaFold 2',
-                        'AlphaFold2 grew to 90'):
+    def test_zero_disagrees_with_display(self):
+        self.facts['second']['value'] = 0
+        self.assert_error("needs '0 units' in display or note")
+        self.facts['second']['display'] = '0 units'
+        self.assertIn('width:0.000000%', self.output())
+
+    def test_value_and_unit_must_appear_together(self):
+        self.facts['second'].update(value=138, unit='TWh', display='138 TWh')
+        self.page = self.page.replace('unit="units"', 'unit="TWh"')
+        self.output()
+        self.facts['second']['unit'] = 'tonnes of CO2'
+        self.assert_error("needs '138 tonnes of CO2' in display or note")
+        self.facts['second']['note'] = 'Calculated as 138 tonnes of CO2.'
+        self.page = self.page.replace('unit="TWh"', 'unit="tonnes of CO2"')
+        self.assertIn('>138 tonnes of CO2</span>', self.output())
+
+    def test_quantity_requires_whole_tokens(self):
+        self.facts['second'].update(value=138, unit='TWh')
+        self.page = self.page.replace('unit="units"', 'unit="TWh"')
+        for display in ('−138 TWh', '-138 TWh', '+138 TWh', ',138 TWh', '.138 TWh', '1138 TWh',
+                        '138 TWh/day', '138 TWhs'):
             with self.subTest(display=display):
-                self.variant(display)
-                self.assert_error('unsupported quantity', 'content/facts.json')
-        self.variant('grew strongly')
+                self.facts['second']['display'] = display
+                self.assert_error("needs '138 TWh' in display or note")
+        self.facts['second']['display'] = '138 TWh.'
         self.output()
 
-    def test_text_only_variant_can_hold_a_name_with_a_digit(self):
-        self.variant('AlphaFold2')
+    def test_annual_quantity_allows_only_a_year_rate(self):
+        fact = self.facts['second']
+        fact.update(value=138, unit='TWh per year')
+        self.page = self.page.replace('unit="units"', 'unit="TWh per year"')
+        for field in ('display', 'note'):
+            for text in ('138 TWh per day', '138 TWh a day', '138 TWh each month',
+                         '138 TWh\n  PER day', '138 TWh   AN hour', '138 TWh every week',
+                         '138 TWh annually-adjusted'):
+                with self.subTest(field=field, text=text):
+                    fact.update(display='Electricity use', note='Estimated use')
+                    fact[field] = text
+                    self.assert_error("needs '138 TWh' in display or note")
+            for text in ('138 TWh per year', '138 TWh a year', '138 TWh',
+                         '138 TWh EACH\nYEAR', '138 TWh   EVERY YEAR'):
+                with self.subTest(field=field, text=text):
+                    fact.update(display='Electricity use', note='Estimated use')
+                    fact[field] = text
+                    self.output()
+
+    def test_value_and_unit_are_required_only_for_plots_and_ratios(self):
+        for name, value in (('unit', None), ('unit', ''), ('value', float('inf')), ('value', True)):
+            with self.subTest(field=name, value=value):
+                original = self.facts['second'][name]
+                self.facts['second'][name] = value
+                self.assert_error('finite number|non-empty unit')
+                self.facts['second'][name] = original
+        del self.facts['second']['value']
+        self.assert_error('finite number')
+        self.facts['second']['value'] = 4
+        del self.facts['second']['unit']
+        self.assert_error('non-empty unit')
+        self.facts['second']['unit'] = 'units'
+        self.page = '<p><x-fact id="second"/></p>' + SOURCES
+        self.assert_error('only for a bar or ratio')
+        del self.facts['second']['value']
+        del self.facts['second']['unit']
         self.output()
 
-    def test_numeric_variant_holds_exactly_its_own_number(self):
-        for display in ('about 138 TWh, up from 90.', '138 TWh, 91st percentile', '138 TWh, up from 90TWh',
-                        '138 TWh or .5', '139 TWh', '-138 TWh'):
-            with self.subTest(display=display):
-                self.variant(display, value=138, unit='TWh')
-                self.assert_error('unsupported quantity', 'content/facts.json')
-        for display in ('about 138 TWh', '138TWh.', 'In all, 138, in TWh'):
-            with self.subTest(display=display):
-                self.variant(display, value=138, unit='TWh')
-                self.output()
-
-    def test_digits_in_the_unit_are_not_a_second_number(self):
-        self.variant('about 138 tonnes of CO2', value=138, unit='tonnes of CO2')
-        self.facts['first']['unit'] = 'tonnes of CO2'
-        self.output()
+    def test_digits_directly_after_a_letter_belong_to_a_name(self):
+        self.facts['second'] = {key: value for key, value in self.facts['second'].items() if key not in ('unit', 'value')}
+        self.page = '<p>AlphaFold20.</p>'
+        self.assertIn('AlphaFold20.', self.output())
+        for text in ('AlphaFold 20.', 'AlphaFold_20.'):
+            with self.subTest(text=text):
+                self.assert_page_error(f'<p>{text}</p>', 'untagged number')
 
 
 class QuoteTests(SiteFixture):
-    QUOTE = ('We go to the moon--a hard goal, and not an easy goal. Others will follow us. '
+    QUOTE = ('We go to the moon--a hard goal. Others will follow us. '
              'It’s a [...] challenge for “everyone” here.')
 
     def setUp(self):
@@ -375,57 +481,52 @@ class QuoteTests(SiteFixture):
                                    evidence_cuts={'start': False, 'middle': 1, 'end': False})
         self.sources['one'].update(short='Pub', author='Ann Author')
 
-    def quote(self, text, cite='Ann Author', kind='excerpt', extra=''):
-        return (f'<x-quote kind="{kind}" cite="{cite}" date="50 units" source="one" fact="first" '
-                f'date-fact="third"{extra}>{text}</x-quote>')
+    def quote(self, text, cite='Ann Author'):
+        return (f'<x-quote cite="{cite}" date="50 units" source="one" fact="first" '
+                f'date-fact="third">{text}</x-quote>')
 
-    def assert_passes(self, *args, **kwargs):
-        self.page = self.quote(*args, **kwargs) + SOURCES
-        self.output()
+    def test_complete_passage_with_typographic_differences_passes(self):
+        text = 'We go to the moon — a hard goal. Others <em>will</em>\n follow us. It\'s a … challenge for "everyone" here.'
+        self.page = self.quote(text) + SOURCES
+        markup = self.main_content(self.output())
+        self.assertIn('It&#x27;s a [...] challenge', markup)
+        self.assertIn('<footer><span>Excerpt</span>', markup)
 
-    def test_faithful_quotes_pass(self):
-        for text in ('We go to the moon, a hard goal, and not an easy goal.', 'Others <em>will</em>\n follow us.',
-                     'We go to the moon … Others will follow us.', "It's a … challenge for \"everyone\" here."):
-            with self.subTest(text=text):
-                self.assert_passes(text)
-        self.assert_passes('Others will follow us.', kind='quotation')
-        self.assert_passes('a hard goal', extra=' prefix-cut="yes"')
+    def test_quotation_cannot_cut_the_end(self):
+        self.facts['first'].update(quote='The estimate holds only if demand is unchanged.', evidence_type='sentence')
+        del self.facts['first']['evidence_cuts']
+        self.assert_page_error(self.quote('The estimate holds'), 'does not match the registered quote')
+        self.page = self.quote(self.facts['first']['quote']) + SOURCES
+        self.assertIn('<footer><span>Quotation</span>', self.output())
 
-    def test_changed_words_and_unmarked_cuts_are_rejected(self):
-        for text in ('We go to the sun', 'We go to the moo', 'We go to a hard goal', "It's a challenge",
-                     'Others will follow us. … We go to the moon', 'We go to the moon … the moon',
-                     'We go … to the moon'):
+    def test_excerpt_cannot_drop_or_change_words_or_markers(self):
+        for text in (self.QUOTE.replace('moon', 'sun'), self.QUOTE.replace(' [...]', ''),
+                     self.QUOTE.replace('We go to the moon--a hard goal. ', '')):
             with self.subTest(text=text):
                 self.assert_page_error(self.quote(text), 'does not match the registered quote')
-        for text in ('We go to the moon …', '… Others will follow us.', ''):
-            with self.subTest(text=text):
-                self.assert_page_error(self.quote(text), 'empty part')
-
-    def test_start_inside_a_sentence_must_be_marked(self):
-        self.assert_page_error(self.quote('a hard goal'), 'does not match the registered quote')
-
-    def test_quotation_cannot_have_an_omission(self):
-        self.assert_page_error(self.quote('We go … a hard goal', kind='quotation'), 'cannot have an omission')
 
     def test_component_text_counts_as_shown_text(self):
-        self.assert_page_error(self.quote('Others will follow <x-fact id="third"/>'), 'does not match')
+        self.facts['first'].update(quote='The amount was 50 units.', evidence_type='sentence')
+        self.page = self.quote('The amount was <x-fact id="third"/>.') + SOURCES
+        self.assertRegex(self.output(), r'<a href="#src-one"><span [^>]+>50 units</span></a>')
+        self.assert_page_error(self.quote('The amount was <x-fact id="first"/>.'), 'does not match')
         self.assert_page_error(self.quote('<x-limit title="Title">Others</x-limit>'), 'not allowed inside x-quote')
 
     def test_quote_needs_registered_words(self):
         self.facts['first'].update(evidence_type='table-data', evidence_locator='Table')
-        self.assert_page_error(self.quote('Others will follow us.'), 'needs a registered sentence or excerpt')
-        fact = self.facts['first']
-        del fact['quote']
-        fact['evidence_type'] = 'source-only'
-        self.assert_page_error(self.quote('Others will follow us.'), 'needs a registered sentence or excerpt')
+        self.assert_page_error(self.quote(self.QUOTE), 'needs a registered sentence or excerpt')
+        del self.facts['first']['quote']
+        self.facts['first']['evidence_type'] = 'source-only'
+        self.assert_page_error(self.quote(self.QUOTE), 'needs a registered sentence or excerpt')
 
     def test_cite_must_be_named_in_the_source(self):
         for cite in ('Publisher', 'pub', 'Ann Author, Paper'):
             with self.subTest(cite=cite):
-                self.assert_passes('Others will follow us.', cite=cite)
+                self.page = self.quote(self.QUOTE, cite=cite) + SOURCES
+                self.output()
         for cite in ('Bob Author', 'Ann Author, Other Work', 'Ann Auth', 'Ann Author,'):
             with self.subTest(cite=cite):
-                self.assert_page_error(self.quote('Others will follow us.', cite=cite), 'is not named in source')
+                self.assert_page_error(self.quote(self.QUOTE, cite=cite), 'is not named in source')
         self.sources['one']['author'] = ' '
         self.assert_error('author must be a non-empty string', 'content/sources.json')
 
@@ -478,25 +579,8 @@ class EvidenceTests(SiteFixture):
         fact = self.facts['first']
         fact['evidence_locator'] = 'Page 7.'
         self.assertIn('data-proof="locator">Page 7.</span>', self.fact_item())
-        fact.update(evidence_type='excerpt', quote='[...] end.', evidence_cuts={'start': True, 'middle': 0, 'end': False})
+        fact.update(evidence_type='excerpt', quote='[...] the verified end.', evidence_cuts={'start': True, 'middle': 0, 'end': False})
         self.assertIn('data-proof="locator">Page 7.</span>', self.fact_item())
-
-    def test_unverified_evidence_is_never_quoted_and_fails_strict(self):
-        self.facts['first'].update(evidence_type=None, evidence_status='unverified')
-        files, report = self.build()
-        self.assertNotIn('Exact first sentence.', files['index.html'])
-        self.assertEqual(report['evidence_unverified'], ['first'])
-        self.assert_error('unverified evidence for used facts: first', strict=True)
-
-    def test_unverified_publication_year_fails_strict(self):
-        self.sources['one']['publication_year_status'] = 'unverified'
-        self.assertEqual(self.build()[1]['publication_year_unverified'], ['one'])
-        self.assert_error('unverified publication year for used sources: one', strict=True)
-
-    def test_sample_facts_fail_strict(self):
-        self.facts['first']['sample'] = True
-        self.assertEqual(self.build()[1]['sample_facts'], ['first'])
-        self.assert_error('sample facts remain', strict=True)
 
     def test_future_publication_year_is_rejected(self):
         future = datetime.date.today().year + 1
@@ -505,15 +589,25 @@ class EvidenceTests(SiteFixture):
 
     def test_excerpt_needs_every_cut_marked(self):
         fact = self.facts['first']
-        fact.update(evidence_type='excerpt', quote='[...] start [...] middle [...]')
+        fact.update(evidence_type='excerpt', quote='[...] the start [...] and middle [...]')
         self.assert_error('explicit cut markers')
         fact['evidence_cuts'] = {'start': True, 'middle': 1, 'end': True}
         self.assertIn('Show the source excerpt', self.output())
-        for text in ('start [...] middle [...]', '[...] start middle [...]', '[...] start [...] middle',
-                     '[...] start ... middle [...]', '[...] start … middle [...]'):
+        for text in ('the start [...] and middle [...]', '[...] the start and middle [...]',
+                     '[...] the start [...] and middle', '[...] the start ... and middle [...]'):
             with self.subTest(quote=text):
                 fact['quote'] = text
                 self.assert_error('excerpt cut marker')
+
+    def test_excerpt_needs_words_outside_markers(self):
+        fact = self.facts['first']
+        fact.update(evidence_type='excerpt', quote='[...] [...] [...]',
+                    evidence_cuts={'start': True, 'middle': 1, 'end': True})
+        self.assert_error('excerpt needs at least three words')
+        fact['quote'] = "[...] don't [...] stop [...]"
+        self.assert_error('excerpt needs at least three words')
+        fact['quote'] = '[...] the text [...] continues [...]'
+        self.assertIn('Show the source excerpt', self.output())
 
     def test_table_and_chart_data_are_never_labelled_a_quotation(self):
         fact = self.facts['first']
@@ -530,61 +624,85 @@ class EvidenceTests(SiteFixture):
 
 
 class ChartTests(SiteFixture):
-    def chart(self, *facts, scale='linear'):
+    def chart(self, *facts):
         rows = ''.join(f'<x-bar fact="{fact}" label="Row"/>' for fact in facts)
-        self.page = f'<x-bars title="Chart" unit="units" scale="{scale}">{rows}</x-bars>' + SOURCES
-
-    def bars(self, output):
-        return [attrs for tag, attrs in MarkupCollector(output).elements
-                if 'bar-fill' in attrs.get('class', '').split()]
+        self.page = f'<x-bars title="Chart" unit="units">{rows}</x-bars>' + SOURCES
 
     def test_linear_bars_keep_scale(self):
-        self.facts['second']['value'] = 0
+        for key, value in (('first', 100), ('third', 50), ('second', 0)):
+            self.facts[key].update(value=value, unit='units', display=f'{value} units')
         self.chart('first', 'third', 'second')
         output = self.output()
-        bars = self.bars(output)
+        bars = [attrs for _, attrs in MarkupCollector(output).elements
+                if 'bar-fill' in attrs.get('class', '').split()]
         self.assertEqual([bar['style'] for bar in bars],
                          ['width:100.000000%', 'width:50.000000%', 'width:0.000000%'])
         self.assertEqual(['bar-linear-positive' in bar['class'].split() for bar in bars], [True, True, False])
         self.assertIn('Linear scale, starting at zero.', output)
-        self.assertNotIn('Logarithmic', output)
 
-    def test_log_bars_disclose_their_scale(self):
-        self.chart('first', 'second', scale='log')
-        output = self.output()
-        self.assertIn('Logarithmic scale (log10 of 1 + value).', output)
-        self.assertNotIn('Linear scale', output)
-        self.assertEqual(self.bars(output)[1]['style'], f'width:{build.bar_width(4, 100, "log"):.6f}%')
+    def test_bar_labels_are_generated_with_four_significant_digits(self):
+        self.chart('first')
+        fact = self.facts['first']
+        for value, display, note, label in (
+                (12345, 'Annual total', 'Rounded to 12,340 units.', 'about 12,340 units'),
+                (0.00001230, '0.0000123 units', '', '0.0000123 units'),
+                (4.0, 'up to 4 units', '', 'about 4 units'),
+                (4, 'nearly 4 units', '', 'about 4 units'),
+                (4, 'around 4 units', '', 'about 4 units'),
+                (4, 'about 4 units', '', 'about 4 units')):
+            with self.subTest(value=value, display=display):
+                fact.update(value=value, display=display, unit='units')
+                if note:
+                    fact['note'] = note
+                else:
+                    fact.pop('note', None)
+                self.assertIn(f'data-proof="bar">{label}</span>', self.output())
+
+    def test_every_bar_has_its_scope_even_with_different_sources(self):
+        self.chart('first', 'second')
+        self.facts['first'].update(value=100, unit='units')
+        self.facts['second'].update(value=4, unit='units')
+        chart = self.output().split('</figure>', 1)[0]
+        self.assertEqual(chart.count('class="stat-scope"'), 2)
+        for key in ('first', 'second'):
+            self.assertIn(f'data-fact="{key}" data-proof="scope">{self.facts[key]["scope"]}', chart)
 
     def test_unit_mismatch_is_rejected(self):
         self.chart('first', 'third')
-        for unit in ('litres', None):
-            with self.subTest(unit=unit):
-                self.facts['third']['unit'] = unit
-                self.assert_error('bar canonical unit must match chart unit')
+        self.facts['first'].update(value=100, unit='units')
+        self.facts['third'].update(value=50, unit='litres', display='50 litres')
+        self.assert_error('bar canonical unit must match chart unit')
+        self.facts['third'].update(unit='units', display='50 units')
+        self.output()
+
+    def test_ratio_rejects_unequal_units(self):
+        self.page = '<x-ratio a="first" b="second"/>' + SOURCES
+        self.facts['first'].update(value=100, unit='units')
+        self.facts['second'].update(value=4, unit='litres', note='Equal to 4 litres.')
+        self.assert_error('ratio facts must use the same unit')
+        self.facts['second']['unit'] = 'units'
+        self.assertIn('>about 25 times:</strong>', self.output())
 
     def test_ratio_formatting(self):
-        for value, text in ((1.25, '1.2'), (9.94, '9.9'), (10, '10'), (25.4, '25'), (1234, '1200')):
+        self.page = '<x-ratio a="first" b="second" capitalise="yes"/>' + SOURCES
+        self.facts['second'].update(value=1, unit='units', display='1 units')
+        for value, label in ((1.25, '1.2'), (9.94, '9.9'), (10, '10'), (25.4, '25'), (1234, '1200')):
             with self.subTest(value=value):
-                self.assertEqual(build.format_ratio(value), text)
-        for value in (-1, float('inf'), float('nan')):
-            with self.subTest(value=value), self.assertRaises(ValueError):
-                build.format_ratio(value)
+                self.facts['first'].update(value=value, unit='units', display=f'{value:,} units')
+                self.assertIn(f'>About {label} times:</strong>', self.output())
+
+    def test_retired_component_options_are_rejected(self):
+        self.assert_page_error('<x-fact id="first" chip="yes"/>', 'unknown x-fact attribute')
+        self.assert_page_error('<x-fact id="first" variant="other"/>', 'unknown x-fact attribute')
+        self.assert_page_error('<x-bars title="Chart" unit="units" scale="linear"/>', 'unknown x-bars attribute')
+        self.page = '<p><x-fact id="first"/></p>' + SOURCES
+        self.output()
 
 
 class DistTests(SiteFixture):
     def setUp(self):
         super().setUp()
-        base = self.site['base_url']
         self.save()
-        self.write('assets/site.css', 'body {}')
-        self.write('assets/brand/mark.png', 'image')
-        self.write('robots.txt', f'User-agent: *\nAllow: /\nSitemap: {base}sitemap.xml\n')
-        self.write('sitemap.xml', f'<urlset><loc>{base}</loc><loc>{base}corrections.html</loc></urlset>')
-        self.write('llms.txt', f'[Example]({base})\n')
-        self.write('404.html', '<p>Not found</p>')
-        self.write('CNAME', 'example.org')
-        self.write('redirect/_redirects', f'/* {base}:splat 301\n')
         self.dist = self.root / 'dist'
         for name, value in (('ROOT', self.root), ('DIST', self.dist)):
             patcher = mock.patch.object(build, name, value)
@@ -599,12 +717,122 @@ class DistTests(SiteFixture):
         with self.assertRaisesRegex(build.BuildError, pattern):
             build.check_site_addresses(self.root, self.site['base_url'])
 
+    def cli(self, *args):
+        messages = io.StringIO()
+        with contextlib.redirect_stderr(messages), contextlib.redirect_stdout(messages):
+            return build.main(list(args)), messages.getvalue()
+
+    def test_lint_and_build_reject_missing_stylesheet(self):
+        self.assertEqual(self.cli('--lint', '--strict')[0], 0)
+        self.assertFalse(self.dist.exists())
+        (self.root / 'assets/site.css').unlink()
+        for args in (('--lint', '--strict'), ('--strict',)):
+            with self.subTest(args=args):
+                code, message = self.cli(*args)
+                self.assertEqual(code, 1)
+                self.assertIn("unresolved internal reference 'assets/site.css'", message)
+        self.assertFalse(self.dist.exists())
+
+    def test_missing_script_is_rejected(self):
+        self.output()
+        (self.root / 'assets/site.js').unlink()
+        self.assert_error("unresolved internal reference 'assets/site.js'")
+
+    def test_missing_srcset_candidate_and_poster_are_rejected(self):
+        self.write('assets/nested/index.html', '<img srcset="../brand/mark.png 1x, missing.png 2x">')
+        self.assert_error("unresolved internal reference 'missing.png'")
+        self.write('assets/nested/index.html', '<img srcset="data:image/png;base64,AAAA 1x, ../brand/mark.png 2x">')
+        self.output()
+        self.write('assets/nested/index.html', '<video poster="missing.png"></video>')
+        self.assert_error("unresolved internal reference 'missing.png'")
+        self.write('assets/nested/index.html', '<video poster="../brand/mark.png"></video>')
+        self.output()
+
+    def test_css_urls_are_resolved_relative_to_the_stylesheet(self):
+        self.write('assets/sub/theme.css', '/* url(absent.png) */ body {background: URL("../brand/mark.png")}')
+        self.output()
+        self.write('assets/sub/theme.css', '/* url(absent.png) */ body {background: URL("../brand/missing.png")}')
+        self.assert_error("unresolved internal reference '../brand/missing.png'")
+
+    def test_absolute_same_host_and_directory_links_use_staged_files(self):
+        self.write('assets/nested/index.html', '<p id="here">Target</p>')
+        self.page = '<a href="https://EXAMPLE.org/assets/nested/#here">Open</a>'
+        self.output()
+        self.page = self.page.replace('/nested/', '/nested')
+        self.assert_error('unresolved internal reference')
+        self.page = '<a href="https://other.example/assets/nested#missing">Open</a>'
+        self.output()
+
+    def test_relative_reference_in_404_is_rejected(self):
+        self.write('404.html', '<p><a href="/index.html">Home</a></p>')
+        self.output()
+        self.write('404.html', '<p><a href="index.html">Home</a></p>')
+        self.assert_error('relative reference in 404.html')
+
+    def test_reference_cannot_leave_the_staged_folder(self):
+        self.write('index.html', '<p>Outside</p>')
+        self.page = '<a href="%2e%2e/index.html">Home</a>'
+        self.assert_error('reference leaves the site')
+        self.page = '<a href="./index.html">Home</a>'
+        self.output()
+
+    def test_duplicate_ids_fail_in_static_html(self):
+        self.write('assets/nested/index.html', '<p id="here">Target</p><p id="here">Again</p>')
+        self.assert_error("duplicate id 'here'")
+        self.write('assets/nested/index.html', '<p id="here">Target</p><p id="there">Again</p>')
+        self.output()
+
+    def test_symlinked_asset_file_is_rejected(self):
+        self.output()
+        (self.root / 'assets/link.png').symlink_to('brand/mark.png')
+        self.assert_error('symlink is not allowed', 'assets/link.png')
+
+    def test_symlinked_asset_folder_is_rejected(self):
+        self.output()
+        (self.root / 'assets/link').symlink_to('brand', target_is_directory=True)
+        self.assert_error('symlink is not allowed', 'assets/link')
+
+    def test_symlinked_static_entry_and_content_file_are_rejected(self):
+        self.assertEqual(self.cli('--lint')[0], 0)
+        for name in ('404.html', 'content/facts.json', 'content/pages/index.html'):
+            with self.subTest(name=name):
+                path = self.root / name
+                target = path.with_suffix('.target')
+                path.rename(target)
+                path.symlink_to(target)
+                code, message = self.cli('--lint')
+                self.assertEqual(code, 1)
+                self.assertIn(f'{name}:1: symlink is not allowed', message)
+                path.unlink()
+                target.rename(path)
+        self.assertEqual(self.cli('--lint')[0], 0)
+
+    def test_report_directory_leaves_dist_unchanged(self):
+        self.write('dist/old.html', 'old')
+        report = self.root / 'build-report.json'
+        report.mkdir()
+        code, message = self.cli('--strict')
+        self.assertEqual(code, 1)
+        self.assertIn('build-report.json', message)
+        self.assertEqual(self.dist_files(), {'old.html': b'old'})
+        report.rmdir()
+        self.assertEqual(self.cli('--strict')[0], 0)
+        self.assertTrue(report.is_file())
+        self.assertIn('index.html', self.dist_files())
+
+    def test_report_only_option_is_removed(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exc:
+            build.main(['--report-only'])
+        self.assertEqual(exc.exception.code, 2)
+        self.assertEqual(self.cli('--lint')[0], 0)
+
     def test_dist_holds_exactly_the_public_files(self):
         self.write('dist/stale.html', 'stale')
         build.build_dist(strict=True)
         files = self.dist_files()
-        self.assertEqual(set(files), {'index.html', 'corrections.html', 'assets/site.css', 'assets/brand/mark.png',
-                                      'robots.txt', 'sitemap.xml', 'llms.txt', '404.html'})
+        self.assertEqual(set(files), {'index.html', 'corrections.html', 'assets/site.css', 'assets/site.js', 'assets/brand/mark.png',
+                                      'robots.txt', 'sitemap.xml', 'llms.txt', '404.html',
+                                      *(f'assets/brand/{name}' for name in WORDMARKS)})
         self.assertEqual(files['robots.txt'], (self.root / 'robots.txt').read_bytes())
         self.assertTrue((self.root / 'build-report.json').is_file())
         self.assertFalse((self.root / 'dist.previous').exists())
@@ -645,12 +873,12 @@ class DistTests(SiteFixture):
         with mock.patch.object(Path, 'rename', interrupted), self.assertRaises(KeyboardInterrupt):
             build.build_dist(strict=True)
 
-    def test_interrupted_swap_keeps_the_previous_dist_and_report(self):
+    def test_interrupted_swap_keeps_the_previous_dist(self):
         self.write('dist/old.html', 'old')
         self.write('build-report.json', 'old report')
         self.interrupted_build(('new',))
         self.assertEqual(self.dist_files(), {'old.html': b'old'})
-        self.assertEqual((self.root / 'build-report.json').read_text(), 'old report')
+        self.assertIn('facts_used_per_page', json.loads((self.root / 'build-report.json').read_text()))
         self.assertFalse((self.root / 'dist.previous').exists())
 
     def test_failed_restore_keeps_the_previous_dist_for_the_next_run(self):

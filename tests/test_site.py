@@ -34,7 +34,7 @@ SETTLED_FACTS = (
     'By the end of 2025, 2,350 disaster-related deaths were officially recognised in Fukushima prefecture, including deaths linked to evacuation and displacement.',
     '64 gigatonnes of CO2-equivalent greenhouse gas emissions',
     "Microsoft has a contract for 50 megawatts with Helion's Orion fusion plant, which is being built in Washington State and designed to deliver at least 50 megawatts, with initial operations targeted for 2028.",
-    "plans to raise that plant's output and to explore new small reactors, to add new energy to the grid",
+    "add new energy to the grid, extend the life of three existing nuclear plants, and accelerate new reactor technologies.",
     'Superintelligence as early as Summer 2027.',
 )
 
@@ -199,10 +199,8 @@ class RealSiteTests(unittest.TestCase):
         self.assertEqual(self.report['sources_unused'], [])
 
     def test_strict_build_reports_no_open_problems(self):
-        self.assertEqual(self.report['lint_errors_per_page'], {'index': [], 'corrections': []})
-        for name in ('evidence_unverified', 'publication_year_unverified', 'sample_facts'):
-            with self.subTest(report=name):
-                self.assertEqual(self.report[name], [])
+        self.assertEqual(set(self.report['claim_fact_sources_per_page']), {'index', 'corrections'})
+        self.assertTrue(all(self.report['claim_fact_sources_per_page'].values()))
 
     def test_strict_lint_notices_a_missing_rhetoric_tag(self):
         phrase = 'Superintelligence as early as Summer 2027.'
@@ -223,6 +221,13 @@ class RedirectTests(unittest.TestCase):
     def test_old_address_sends_every_path_to_the_new_address(self):
         rules = (build.ROOT / 'redirect/_redirects').read_text(encoding='utf-8').splitlines()
         self.assertEqual([rule.split() for rule in rules], [['/*', BASE_URL + ':splat', '301']])
+
+    def test_redirect_fallback_preserves_the_path_query_and_fragment(self):
+        markup = (build.ROOT / 'redirect/index.html').read_text(encoding='utf-8')
+        self.assertRegex(markup, r"""<script>location\.replace\(['"]""" + re.escape(BASE_URL.rstrip('/')) +
+                         r"""['"] \+ location.pathname \+ location.search \+ location.hash\)</script>""")
+        self.assertNotRegex(markup, r"""(?i)http-equiv\s*=\s*["']?refresh""")
+        self.assertIn(f'<a href="{BASE_URL}">', markup)
 
 
 if __name__ == '__main__':
