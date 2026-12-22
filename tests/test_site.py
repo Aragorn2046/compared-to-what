@@ -108,6 +108,16 @@ class Page(HTMLParser):
         return [attrs.get(wanted) for name, attrs in self.elements if name == tag and attrs.get(key) == value]
 
 
+class ChartStyleTests(unittest.TestCase):
+    def test_bar_rules_have_no_minimum_width(self):
+        css = (build.ROOT / 'assets/site.css').read_text(encoding='utf-8')
+        rules = re.findall(r'([^{}]+)\{([^{}]*)\}', css)
+        bars = [body for selector, body in rules if re.search(r'\.bars?\b', selector)]
+        self.assertTrue(bars)
+        for body in bars:
+            self.assertNotRegex(body, r'(?:^|;)\s*min-width\s*:')
+
+
 class RealSiteTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -239,19 +239,36 @@ def validate_quantity(fact, key, path, line):
     unit = fact.get('unit')
     if not isinstance(unit, str) or not unit.strip():
         fail(path, line, f'fact {key!r} needs a non-empty unit')
-    number(fact.get('value'), path, line, f'fact {key!r} value')
-    shown = chart_quantity(fact)[0] + ' ' + unit.removesuffix(' per year')
-    token = r'(?<![\w.,+−-])' + re.escape(shown) + r'(?![\w/])'
-    if unit.endswith(' per year'):
-        token += (r'(?!(?i:\s+(?!(?:per|a|each|every)\s+year(?![\w/-]))'
-                  r'(?:(?:per|an?|each|every)\b|annually-)))')
-    if not any(re.search(token, fact.get(field, '')) for field in ('display', 'note')):
-        fail(path, line, f'fact {key!r} needs {shown!r} in display or note')
+    value = Decimal(str(number(fact.get('value'), path, line, f'fact {key!r} value')))
+    annual = unit.endswith(' per year')
+    words = unit.removesuffix(' per year')
+    shown = chart_quantity(fact)[0] + ' ' + words
+    ending = (r'(?=(?i:\s+(?:per|a|each|every)\s+year)?(?:\Z|[.,;:)]|\s+[=(]))'
+              if annual else r'(?![\w/])')
+    suffix = re.compile(ending)
+    display = fact['display']
+    amounts = list(re.finditer(rf'(?P<amount>{NUMBER_TOKEN.pattern})\s+{re.escape(words)}(?!\w)', display))
+    message = f'fact {key!r} needs {shown!r} in display or note'
+    if amounts:
+        for match in amounts:
+            amount = match['amount'].replace(',', '')
+            digits = re.fullmatch(r'(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.(\d+))?', match['amount'])
+            if (not digits or Decimal(amount) != Decimal(format(value, f'.{len(digits[1] or "")}f'))
+                    or not suffix.match(display, match.end())):
+                fail(path, line, message)
+    elif not re.search(r'(?<![\w.,+−-])' + re.escape(shown) + ending, fact.get('note', '')):
+        fail(path, line, message)
+    if annual:
+        years = re.findall(r'\b[0-9]{4}(?:\s*[-–—/]\s*[0-9]{2}\b(?!-\d\d\b))?\b(?!\.\d)', str(fact['year']))
+        if not (len(years) == 1 and len(years[0]) == 4 and years[0] != '0000') and not any(
+                re.search(r'\b(?:per\s+year|a\s+year|one\s+year|annual\w*|365)\b', fact.get(field) or '', re.I)
+                for field in ('quote', 'note', 'scope')):
+            fail(path, line, f'fact {key!r} needs an annual basis')
 
 
 def bar_text(fact):
     value, rounded = chart_quantity(fact)
-    approximate = rounded or re.match(r'(?:about|around|nearly|up to)\b', fact['display'], re.I)
+    approximate = rounded or re.match(r'(?:about|around|nearly)\b', fact['display'], re.I)
     return f'{"about " if approximate else ""}{value} {fact["unit"]}'
 
 
@@ -710,7 +727,10 @@ class PageRenderer:
     def check_quote(self, node, fact, cite):
         if not fact.get('quote') or fact.get('evidence_type') not in ('sentence', 'excerpt'):
             fail(self.path, node.line, f'x-quote fact {node.attrs["fact"]!r} needs a registered sentence or excerpt')
-        if normalise_quote(self.shown_text(node)) != normalise_quote(fact['quote']):
+        shown = self.shown_text(node)
+        if any(re.search(r'\d\s*(?:--|—|–)\s*\d', text) for text in (fact['quote'], shown)):
+            fail(self.path, node.line, 'a quoted range needs words, not a dash')
+        if normalise_quote(shown) != normalise_quote(fact['quote']):
             fail(self.path, node.line, 'quoted text does not match the registered quote')
         source = self.data.sources[fact['source']]
         names = [normalise_quote(source.get(name, '')).casefold() for name in ('publisher', 'title', 'short', 'author')]
@@ -794,6 +814,10 @@ class PageRenderer:
                 fact_id = require(row.attrs, 'fact', self.path, row.line)
                 f = self.fact(fact_id, row.line)
                 self.quantities.add(fact_id)
+                if re.match(r'\s*(?:up\s+to|at\s+(?:least|most)|(?:more|less|fewer)\s+than|'
+                            r'over|under|no\s+more\s+than|almost)\b',
+                            f['display'], re.I):
+                    fail(self.path, row.line, 'a limit cannot be drawn as a bar')
                 val = number(f.get('value'), self.path, row.line, 'bar value')
                 if f.get('unit') != unit:
                     fail(self.path, row.line, 'bar canonical unit must match chart unit')
@@ -814,11 +838,10 @@ class PageRenderer:
                 if tone not in ('gold', 'muted', 'accent'):
                     fail(self.path, row.line, f'unknown bar tone {tone!r}')
                 width = value / maximum * 100 if maximum else 0
-                minimum_class = ' bar-linear-positive' if value > 0 else ''
                 scope = f'<p class="stat-scope">{self.fact_text(row.attrs["fact"], f["scope"], "scope")}</p>'
                 out.boundary(row.line)
                 out.add(f'<tr><th scope="row">{label_markup}</th><td><div class="bar-track" aria-hidden="true">'
-                        f'<span class="bar-fill bar-{esc_attr(tone)}{minimum_class}" style="width:{width:.6f}%"></span></div>'
+                        f'<span class="bar-fill bar-{esc_attr(tone)}" style="width:{width:.6f}%"></span></div>'
                         f'<span class="bar-value">{self.fact_text(row.attrs["fact"], bar_text(f), "bar")}</span> {self.fact_chip(f, row.line)}{scope}</td></tr>', row.line)
             add('</tbody></table></figure>')
         elif tag == 'x-bar':
@@ -1431,7 +1454,7 @@ def css_links(text, line=1):
         value = next((part for part in match.groups() if part is not None), None)
         if value is not None:
             value = CSS_ESCAPE.sub(lambda m: chr(min(int(m[1], 16), 0x10ffff)) if m[1] else m[2], value)
-            yield value, (line + text.count('\n', 0, match.start()), 0)
+            yield value, (line + text.count('\n', 0, match.start()), 0), None
 
 
 def srcset_links(text):
@@ -1448,12 +1471,14 @@ class PublishedHTML(HTMLParser):
         self.origin = origin
         self.ids = set()
         self.links = []
+        self.scripts = []
         self.visible = []
         self.hidden = set()
 
     def handle_starttag(self, tag, attrs):
         if tag in ('head', 'script', 'style', 'template'):
             self.hidden.add(tag)
+        rel = (dict(attrs).get('rel') or '').strip().casefold() if tag == 'link' else ''
         for name, value in attrs:
             value = value or ''
             if contains_prohibited(value):
@@ -1464,9 +1489,10 @@ class PublishedHTML(HTMLParser):
                     fail(*self.origin(self.getpos()), f'duplicate id {value!r}')
                 self.ids.add(value)
             if name in ('href', 'src', 'poster'):
-                self.links.append((value, self.getpos()))
+                kind = (f'link {rel}' if tag == 'link' else tag) if name == 'href' else None
+                self.links.append((value, self.getpos(), kind))
             elif name == 'srcset':
-                self.links.extend((url, self.getpos()) for url in srcset_links(value))
+                self.links.extend((url, self.getpos(), None) for url in srcset_links(value))
             elif name == 'style':
                 self.links.extend(css_links(value, line=self.getpos()[0]))
 
@@ -1480,6 +1506,8 @@ class PublishedHTML(HTMLParser):
             self.visible.append(' ')
 
     def handle_data(self, data):
+        if 'script' in self.hidden:
+            self.scripts.append(data)
         if 'style' in self.hidden:
             self.links.extend(css_links(data, line=self.getpos()[0]))
         if not self.hidden:
@@ -1504,22 +1532,24 @@ def check_references(stage, base_url, origins):
             page.feed(text)
             page.close()
             ids[name] = page.ids
-            references.extend((name, url, origin(pos)) for url, pos in page.links)
+            references.extend((name, url, origin(pos), kind) for url, pos, kind in page.links)
             if name == '404.html':
                 check_figure_free(URL_TEXT.sub('', ''.join(page.visible)), name, 'visible text')
         elif suffix == '.css':
-            references.extend((name, url, origin(pos)) for url, pos in css_links(text))
+            references.extend((name, url, origin(pos), kind) for url, pos, kind in css_links(text))
         elif name == 'llms.txt':
             check_figure_free(URL_TEXT.sub('', text), name, 'text')
-    for name, url, (path, line) in references:
+    for name, url, (path, line), kind in references:
         try:
             link = urlsplit(url.strip())
         except ValueError:
             fail(path, line, f'invalid staged reference {url!r}')
-        if link.scheme in ('data', 'mailto') or (link.hostname and link.hostname.rstrip('.') != base.hostname.rstrip('.')):
+        if link.scheme == 'data' and kind == 'link icon' and link.path.casefold().startswith('image/'):
             continue
         if link.scheme and link.scheme not in ('http', 'https'):
             fail(path, line, f'invalid staged reference {url!r}')
+        if link.hostname and link.hostname.rstrip('.') != base.hostname.rstrip('.'):
+            continue
         target = unquote(link.path) or ('/' if link.netloc else '')
         if name == '404.html' and not (link.netloc or link.path.startswith('/')):
             fail(path, line, f'relative reference in 404.html: {url!r}')
@@ -1548,7 +1578,8 @@ def check_references(stage, base_url, origins):
 def check_site_addresses(root, base_url, stage=None):
     """Require every hand-written file to use the site's one address."""
     root = Path(root)
-    base = base_url.rstrip('/') + '/'
+    origin = base_url.rstrip('/')
+    base = origin + '/'
     host = urlsplit(base).hostname
 
     def read(name, folder=root):
@@ -1558,7 +1589,8 @@ def check_site_addresses(root, base_url, stage=None):
             raise BuildError(f'{name}: cannot be read: {exc}') from exc
 
     texts = {name: read(name, stage or root) for name in ('robots.txt', 'sitemap.xml', 'llms.txt', '404.html')}
-    texts['CNAME'] = read('CNAME')
+    redirect_name = 'redirect/index.html'
+    texts[redirect_name] = read(redirect_name)
     for name, text in texts.items():
         if 'compared-to-what.' in text.casefold():
             raise BuildError(f'{name}: contains the old address compared-to-what.')
@@ -1581,16 +1613,27 @@ def check_site_addresses(root, base_url, stage=None):
     if set(locs) != expected:
         raise BuildError('sitemap.xml: addresses differ from the pages in site.json: ' +
                          ', '.join(sorted(set(locs) ^ expected)))
-    if texts['CNAME'].strip() != host:
-        raise BuildError(f'CNAME: must contain exactly {host!r}')
     if base not in texts['llms.txt']:
         raise BuildError(f'llms.txt: must contain {base!r}')
-    page = PublishedHTML(lambda pos: ('redirect/index.html', pos[0]))
-    redirect_text = read('redirect/index.html')
+    page = PublishedHTML(lambda pos: (redirect_name, pos[0]))
+    redirect_text = texts[redirect_name]
     if contains_prohibited(redirect_text):
-        fail('redirect/index.html', 1, 'prohibited name in published text')
+        fail(redirect_name, 1, 'prohibited name in published text')
     page.feed(redirect_text)
     page.close()
+    links = {(url, kind) for url, _, kind in page.links}
+    addresses = re.findall(r"""https?://[^\s<>"']+""", html.unescape(redirect_text), re.I)
+    addresses.extend(url.strip() for url, _, _ in page.links if url.strip().lower().startswith(('http://', 'https://')))
+    for address in addresses:
+        if address not in (base, origin):
+            raise BuildError(f'{redirect_name}: unexpected address {address!r}')
+    if (base, 'link canonical') not in links:
+        raise BuildError(f'{redirect_name}: must contain a canonical link to {base!r}')
+    if (base, 'a') not in links:
+        raise BuildError(f'{redirect_name}: must contain a fallback link to {base!r}')
+    script = f"location.replace('{origin}' + location.pathname + location.search + location.hash)"
+    if not any(text.strip().removesuffix(';') == script for text in page.scripts):
+        raise BuildError(f'{redirect_name}: must contain the redirect script for {origin!r}')
     redirect = f'/* {base}:splat 301'
     if read('redirect/_redirects').splitlines() != [redirect]:
         raise BuildError(f'redirect/_redirects: must be exactly one line: {redirect!r}')
@@ -1633,10 +1676,11 @@ def build_dist(strict=False):
         fresh, report = Path(tmp) / 'new', Path(tmp) / 'build-report.json'
         files, _ = build(ROOT, fresh, strict=strict)
         report.write_text(files['build-report.json'], encoding='utf-8')
-        report.replace(ROOT / 'build-report.json')
         if previous.exists():
             # Left over from a run that stopped after its swap: dist/ is complete.
             shutil.rmtree(previous)
+        current_report = ROOT / 'build-report.json'
+        current_report.unlink(missing_ok=True)
         try:
             if DIST.exists():
                 DIST.rename(previous)
@@ -1647,6 +1691,7 @@ def build_dist(strict=False):
             raise
         if previous.exists():
             shutil.rmtree(previous)
+        report.replace(current_report)
     return [name for name in files if name != 'build-report.json']
 
 
