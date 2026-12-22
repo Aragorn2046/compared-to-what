@@ -16,7 +16,7 @@ The site runs on Cloudflare Pages by direct upload. A merge does not publish it.
 
 The page as it was before December 2026 is kept in `archive/` and is not published.
 
-The build uses the real facts, sources, and quotations in `content/`, checks its inputs, and does not include sample pages. Lint prints every sample fact ID. Run `python3 build.py --lint --strict` before shipping: it fails while any fact has `"sample": true`, any used fact has unverified evidence, or any used source has an unverified publication year.
+The build uses the real facts, sources, and quotations in `content/` and checks its inputs. Lint prints every sample fact ID. Run `python3 build.py --lint --strict` before shipping: it fails while any fact has `"sample": true`, any used fact has unverified evidence, or any used source has an unverified publication year.
 
 When unfinished content prevents a build, `python3 build.py --report-only` writes a diagnostic `build-report.json` and does not write HTML. It exits unsuccessfully while the report contains blockers. This mode is not an acceptance check.
 
@@ -70,7 +70,7 @@ Each chip's visible text is its accessible name. Its description points to the s
 
 Create a balanced HTML fragment in `content/pages/`. Add its `slug`, input `file`, `title`, `description`, and `nav_label` to the `pages` array in `content/site.json`. The `index` slug produces `index.html`; another slug such as `other-criticisms` produces `other-criticisms.html`. Add a navigation item and footer links in `site.json` when appropriate. The shared shell, booking link, metadata, structured data, and footer also come from `site.json`.
 
-The sample pages show the supported components:
+These are the supported components:
 
 | Tag | Use |
 | --- | --- |
