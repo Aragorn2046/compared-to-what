@@ -1,0 +1,182 @@
+"""Checks on the real site: settled wording, address, sources and strict lint."""
+import contextlib
+import io
+import re
+import shutil
+import tempfile
+import unittest
+from html.parser import HTMLParser
+from pathlib import Path
+
+import build
+
+BASE_URL = 'https://datacenterphobia.itsmrmetaverse.com/'
+PAGES = ('index.html', 'corrections.html')
+
+OWNER_SENTENCES = (
+    "AI currently already helps design chips, control data-centre cooling and improve AI training, but soon it will completely autonomously do all of those things, better than any human can. Just look at the latest paper by Anthropic on what they expect AI's progress in terms of capabilities to be in 2027. Superintelligence as early as Summer 2027. Agents with autonomous working horizons that are practically infinite.",
+    'In that paper, 69% of the modelled cases reach a level that its authors call plausibly beyond even the best human experts by the end of 2028.',
+    'What the record shows is that the thing people feared most turned out to be one of the safest ways we have to make power, and that it took forty years to find our way back.',
+    "it'll take us another forty years to get back to where we could have been. Forty years of cures we didn't find and problems we didn't solve.",
+    'Whenever people complain about the electricity AI needs, they leave one thing out of the calculation: what that demand is building.',
+    'The need for energy drives the development of the very technology that makes energy cleaner, for data centres and for everyone else.',
+    'The direction is: every one of these contracts pulls clean power forward, for everyone.',
+    'recycling costs more than storage',
+    'It represents our only realistic avenue to save our world from the pollution and destruction caused by the first 3 industrial revolutions.',
+    "I expect we'll see small modular fusion reactors within the next ten years. That's my forecast, not a fact yet",
+)
+
+SETTLED_FACTS = (
+    'Bitcoin mining, mid-2024',
+    'behind industrial motors, air conditioning and electric vehicles',
+    'By the end of 2025, 2,350 disaster-related deaths were officially recognised in Fukushima prefecture, including deaths linked to evacuation and displacement.',
+    '64 gigatonnes of CO2-equivalent greenhouse gas emissions',
+    "Microsoft has a contract for 50 megawatts with Helion's Orion fusion plant, which is being built in Washington State and designed to deliver at least 50 megawatts, with initial operations targeted for 2028.",
+)
+
+REMOVED_TEXTS = (
+    'Bitcoin mining, 2025',
+    'electric cars',
+    'among the safest ways we have to make power',
+    'we could lose just as much time',
+    'leave something out of the calculation',
+    'helps drive the development',
+)
+
+
+class Page(HTMLParser):
+    """Collect elements and visible text, with source chips left out of the text."""
+    def __init__(self, output):
+        super().__init__(convert_charrefs=True)
+        self.elements = []
+        self.chips = []
+        self.parts = []
+        self.element_text = {}
+        self.open_tag = None
+        self.skip = None
+        self.feed(output)
+        self.close()
+        self.text = ' '.join(''.join(self.parts).split())
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        self.elements.append((tag, attrs))
+        classes = (attrs.get('class') or '').split()
+        if tag in build.BLOCK_TAGS or tag == 'br':
+            self.parts.append(' ')
+        if self.skip:
+            return
+        if tag == 'a' and 'source-chip' in classes:
+            self.chips.append(attrs)
+            # The space before a chip belongs to the chip.
+            while self.parts and not self.parts[-1].strip():
+                self.parts.pop()
+            if self.parts:
+                self.parts[-1] = self.parts[-1].rstrip()
+            self.skip = tag
+        elif tag in ('script', 'style'):
+            self.skip = tag
+        elif tag in ('title', 'h1') or 'footer-title' in classes:
+            self.open_tag = (tag, 'footer-title' if 'footer-title' in classes else tag)
+
+    def handle_endtag(self, tag):
+        if tag in build.BLOCK_TAGS:
+            self.parts.append(' ')
+        if tag == self.skip:
+            self.skip = None
+        if self.open_tag and tag == self.open_tag[0]:
+            self.open_tag = None
+
+    def handle_data(self, data):
+        if self.skip:
+            return
+        self.parts.append(data)
+        if self.open_tag:
+            name = self.open_tag[1]
+            self.element_text[name] = self.element_text.get(name, '') + data
+
+    def attribute(self, tag, key, value, wanted):
+        return [attrs.get(wanted) for name, attrs in self.elements if name == tag and attrs.get(key) == value]
+
+
+class RealSiteTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with tempfile.TemporaryDirectory() as output, contextlib.redirect_stderr(io.StringIO()):
+            cls.files, cls.report = build.build(build.ROOT, output, strict=True)
+        cls.pages = {name: Page(cls.files[name]) for name in PAGES}
+
+    def test_owner_sentences_stand_word_for_word(self):
+        for sentence in OWNER_SENTENCES:
+            with self.subTest(sentence=sentence):
+                self.assertTrue(sentence in self.pages['index.html'].text, 'sentence is missing or changed')
+
+    def test_settled_facts_are_present(self):
+        for text in SETTLED_FACTS:
+            with self.subTest(text=text):
+                self.assertTrue(text in self.pages['index.html'].text, 'text is missing or changed')
+
+    def test_removed_texts_stay_gone(self):
+        for name, page in self.pages.items():
+            for text in REMOVED_TEXTS:
+                with self.subTest(page=name, text=text):
+                    self.assertFalse(text.casefold() in page.text.casefold(), 'old text is back')
+
+    def test_name_and_address(self):
+        self.assertEqual(self.pages['index.html'].element_text['h1'].strip(), 'Datacenterphobia')
+        for name, page in self.pages.items():
+            with self.subTest(page=name):
+                address = BASE_URL + ('' if name == 'index.html' else name)
+                self.assertTrue(page.element_text['title'].endswith('| Datacenterphobia'))
+                self.assertEqual(page.element_text['footer-title'], 'Datacenterphobia')
+                self.assertEqual(page.attribute('link', 'rel', 'canonical', 'href'), [address])
+                self.assertEqual(page.attribute('meta', 'property', 'og:url', 'content'), [address])
+                self.assertNotIn('compared-to-what.itsmrmetaverse.com', self.files[name].casefold())
+
+    def test_hand_written_files_use_the_same_address(self):
+        build.check_site_addresses(build.ROOT, BASE_URL)
+
+    def test_source_chips_point_to_a_source_on_the_same_page(self):
+        for name, page in self.pages.items():
+            ids = {attrs['id'] for _, attrs in page.elements if 'id' in attrs}
+            self.assertTrue(page.chips)
+            for chip in page.chips:
+                with self.subTest(page=name, source=chip['data-src']):
+                    self.assertTrue(chip['href'].startswith('#src-'))
+                    self.assertIn(chip['href'][1:], ids)
+
+    def test_external_links_use_https(self):
+        for name, page in self.pages.items():
+            for tag, attrs in page.elements:
+                href = attrs.get('href') or ''
+                if re.match(r'[a-z][a-z0-9+.-]*:|//', href, re.I) and attrs.get('rel') != 'icon':
+                    with self.subTest(page=name, tag=tag, href=href):
+                        self.assertTrue(href.startswith('https://'))
+
+    def test_every_fact_and_source_is_used(self):
+        self.assertEqual(self.report['facts_unused'], [])
+        self.assertEqual(self.report['sources_unused'], [])
+
+    def test_strict_build_reports_no_open_problems(self):
+        self.assertEqual(self.report['lint_errors_per_page'], {'index': [], 'corrections': []})
+        for name in ('evidence_unverified', 'publication_year_unverified', 'sample_facts'):
+            with self.subTest(report=name):
+                self.assertEqual(self.report[name], [])
+
+    def test_strict_lint_notices_a_missing_rhetoric_tag(self):
+        phrase = 'Superintelligence as early as Summer 2027.'
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            shutil.copytree(build.ROOT / 'content', root / 'content')
+            path = root / 'content/pages/index.html'
+            text = path.read_text(encoding='utf-8')
+            tagged = f'<x-rhetoric>{phrase}</x-rhetoric>'
+            self.assertEqual(text.count(tagged), 1)
+            path.write_text(text.replace(tagged, phrase), encoding='utf-8')
+            with contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaisesRegex(build.BuildError, 'untagged number.*Summer 2027'):
+                    build.build(root, root / 'out', strict=True)
+
+
+if __name__ == '__main__':
+    unittest.main()

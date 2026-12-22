@@ -1,21 +1,8 @@
-# Compared To What
+# Datacenterphobia
 
-> Every common AI criticism answered with data and context — interactive companion to the 'compared to what?' framing for evaluating AI's impact in context, not in isolation. This site is one of several maintained by Aragorn Meulendijks (MrMetaverse) — futurist, keynote speaker, AI explorer.
+> Compared to what? What AI and data centres really use, in energy and water, and what we get for it. Every number on the site has its source. By Aragorn Meulendijks, keynote speaker and Future Historian.
 
-## About this site
-
-- [https://compared-to-what.itsmrmetaverse.com](https://compared-to-what.itsmrmetaverse.com): The interactive site itself.
-
-## 2026 update (30 September 2026)
-
-- Measured per-prompt footprint: a median Gemini text prompt uses 0.24 Wh and 0.26 mL of on-site cooling water (Google, Aug 2025); OpenAI's CEO reports ~0.34 Wh and ~0.32 mL per average ChatGPT query (Jun 2025; method and boundary not published).
-- All data centres: ~485 TWh in 2025 (+17%), ~950 TWh by 2030, about 3% of world electricity (IEA, Apr 2026). Global space cooling: ~2,100 TWh (2022).
-- One hamburger's river and groundwater (~80 L) equals roughly 1,800 AI replies on Mistral's full life-cycle count, or ~59,000 Gemini text prompts including estimated US power-plant water (our estimate).
-- Changelog on the page lists every superseded number (old to new, with dates).
-
-## About the author
-
-- [Aragorn Meulendijks — main site](https://www.itsmrmetaverse.com/): Profile, keynote topics, contact.
-- [Parallax — Deep Research Articles](https://parallax.itsmrmetaverse.com/): Long-form research on AI, exponential change, business strategy.
-- [LinkedIn](https://www.linkedin.com/in/itsmrmetaverse/)
-- [YouTube — @ItsMrMetaverse](https://www.youtube.com/@ItsMrMetaverse)
+- [Datacenterphobia](https://datacenterphobia.itsmrmetaverse.com/): the argument, with charts and the full source list.
+- [Corrections](https://datacenterphobia.itsmrmetaverse.com/corrections.html): every number that did not hold, and what the source really says.
+- [Aragorn Meulendijks](https://www.itsmrmetaverse.com/): profile and keynote topics.
+- [Book a keynote](https://www.athenas.nl/sprekers/aragorn-meulendijks/): Sprekersbureau Athenas.

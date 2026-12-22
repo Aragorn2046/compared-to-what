@@ -48,7 +48,9 @@ p { margin-bottom: 1em; }
 .site-nav a:hover, .site-nav a[aria-current='page'] { color: var(--gold); }
 .hero { position: relative; border-bottom: 1px solid var(--line); }
 .hero-inner { padding-block: clamp(82px, 11vw, 148px) clamp(76px, 10vw, 128px); }
-.hero h1 { max-width: 12ch; }
+/* One 16-letter word, about 9.6em wide: it always fits on one line. */
+.hero:not(.hero-compact) h1 { margin-bottom: 14px; font-size: clamp(1.5rem, 9.2vw, 7.6rem); white-space: nowrap; }
+.hero-question { margin-bottom: 28px; color: var(--gold); font: 600 clamp(1.25rem, 4.6vw, 3.6rem)/1.2 var(--heading); }
 .hero-mark { color: var(--text); }
 .hero-lead { max-width: 650px; color: var(--muted); font-size: clamp(1.05rem, 2vw, 1.3rem); }
 .hero-compact h1 { max-width: 15ch; font-size: clamp(2.3rem, 6vw, 4.7rem); }
@@ -111,7 +113,7 @@ p { margin-bottom: 1em; }
 .cycle-number { display: grid; flex: 0 0 30px; width: 30px; height: 30px; place-items: center; border: 1px solid var(--gold); border-radius: 50%; color: var(--gold-light); font: 500 12px/1 var(--mono); }
 .cycle-step h4 { min-width: 0; margin: 0; color: var(--text); font: 700 1.1rem/1.18 var(--body); }
 .cycle-body { color: var(--muted); }
-.cycle .source-chip-inline { white-space: normal; overflow-wrap: anywhere; }
+.cycle .source-chip-inline, .changelog .source-chip-inline { white-space: normal; overflow-wrap: anywhere; }
 .cycle-arrow { position: absolute; top: 100%; left: 50%; display: grid; width: 36px; height: 36px; place-items: center; transform: translateX(-50%); color: var(--gold); font: 500 22px/1 var(--mono); pointer-events: none; }
 .cycle-arrow::before { content: '↓'; }
 .cycle-step:last-child .cycle-arrow { display: none; }

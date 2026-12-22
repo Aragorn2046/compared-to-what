@@ -45,4 +45,4 @@ Allow: /
 User-agent: *
 Allow: /
 
-Sitemap: https://compared-to-what.itsmrmetaverse.com/sitemap.xml
+Sitemap: https://datacenterphobia.itsmrmetaverse.com/sitemap.xml
