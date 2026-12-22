@@ -45,7 +45,7 @@ CUSTOM_ATTRS = {
     'x-cycle': {'title', 'caption'}, 'x-step': {'title'}, 'x-limit': {'title'},
     'x-src': {'id', 'year', 'fact'}, 'x-sources': set(), 'x-changelog': set(),
     'x-change': {'date', 'item', 'item-display', 'before', 'now', 'item-fact'}, 'x-cta': set(),
-    'x-section': {'id', 'label', 'title', 'ordinal'}, 'x-rhetoric': set(),
+    'x-section': {'id', 'label', 'title', 'ordinal', 'aliases'}, 'x-rhetoric': set(),
 }
 BLOCK_TAGS = frozenset('article aside blockquote caption dd details div dl dt figcaption figure h1 h2 h3 h4 h5 h6 hr li ol p section summary table tbody td tfoot th thead tr ul'.split())
 BLOCK_CUSTOM = KNOWN_CUSTOM - frozenset(('x-fact', 'x-period', 'x-src', 'x-bar', 'x-change', 'x-step', 'x-rhetoric'))
@@ -198,6 +198,8 @@ def validate_evidence(key, fact, path, line):
         fail(path, line, f'fact {key!r} needs a table or chart locator')
 
 
+# A sign or a decimal or thousands mark directly before or inside a number belongs to it.
+NUMBER_TOKEN = re.compile(r'(?:(?<!\w)[-−+.,]+)?\d+(?:[.,]\d+)*')
 NUMBER_WORDS = re.compile(r'\b(?:zero|nobody|one|single|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|noughties|aughts|tens|teens|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties|hundred|thousand|million|billion|trillion|half|quarter|dozen|twice|double|triple|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\b', re.I)
 
 # Only generated, narrowly bounded spans can use these exceptions.  Values are
@@ -227,6 +229,16 @@ def reference_period_values(fact):
     return {period, *re.findall(r'(?<!\d)\d{4}(?:[-–]\d{2,4})?(?!\d)', period)}
 
 
+def period_label(fact):
+    if fact['year'] == 'reference period not stated':
+        return 'Reference period not stated.'
+    return f'Period: {fact["year"]}.'
+
+
+def note_label(fact):
+    return f'Our calculation: {fact["note"]}'
+
+
 def validate_variants(key, fact, path, line):
     variants = fact.get('display_variants', {})
     if not isinstance(variants, dict):
@@ -240,9 +252,9 @@ def validate_variants(key, fact, path, line):
         display = variant['display']
         if any(char.isnumeric() and char not in '0123456789' for char in display):
             fail(path, line, f'fact {key!r} variant has an unsupported numeric character')
-        values = re.findall(r'(?<![\w.])-?\d[\d,]*(?:\.\d+)?(?![\w.,])', display)
         if 'value' not in variant:
-            if values or NUMBER_WORDS.search(display):
+            # A digit directly after a letter is part of a name, such as AlphaFold2.
+            if re.search(r'(?<!\w)\d', display) or NUMBER_WORDS.search(display):
                 fail(path, line, f'fact {key!r} variant {name!r} has an unsupported quantity')
             continue
         expected = number(fact.get('value'), path, line, f'fact {key!r} variant canonical value')
@@ -258,15 +270,53 @@ def validate_variants(key, fact, path, line):
                 fail(path, line, f'fact {key!r} rounded variant must be approximate')
         if not math.isclose(proposed, expected, rel_tol=1e-12, abs_tol=1e-12):
             fail(path, line, f'fact {key!r} variant has an unsupported quantity')
-        if len(values) != 1 or not math.isclose(float(values[0].replace(',', '')), proposed, rel_tol=1e-12, abs_tol=1e-12):
+        # The unit goes first, because a unit can contain digits.
+        number_text = re.sub(re.escape(fact['unit']), ' ', display, count=1, flags=re.I)
+        token = re.compile(r'(?<![\d.])-?\d[\d,]*(?:\.\d+)?')
+        values = token.findall(number_text)
+        if (len(values) != 1 or re.search(r'\d', token.sub('', number_text)) or
+                not math.isclose(float(values[0].replace(',', '')), proposed, rel_tol=1e-12, abs_tol=1e-12)):
             fail(path, line, f'fact {key!r} variant display has an unsupported quantity')
         if variant.get('unit') != fact.get('unit'):
             fail(path, line, f'fact {key!r} variant unit must match the canonical unit')
         if fact.get('unit') and fact['unit'].casefold() not in display.casefold():
             fail(path, line, f'fact {key!r} variant display must include its canonical unit')
-        number_text = re.sub(re.escape(fact['unit']), '', display, count=1, flags=re.I) if fact.get('unit') else display
         if NUMBER_WORDS.search(number_text):
             fail(path, line, f'fact {key!r} variant display has an unsupported number word')
+
+
+def normalise_quote(text):
+    """Remove differences in typography, not in wording."""
+    text = text.translate(str.maketrans('‘’“”', '\'\'""'))
+    text = re.sub(r'\s*(?:--|—|–)\s*', ', ', text)
+    return ' '.join(text.split())
+
+
+def whole_words(text):
+    return re.compile(r'(?<!\w)' + re.escape(text) + r'(?!\w)')
+
+
+def quote_error(shown, registered, kind, prefix_cut):
+    """Say why the shown words are not a fair rendering of the registered quote."""
+    # A registered omission stays visible as one character that shown text cannot match.
+    registered = normalise_quote(registered.replace('[...]', '…')).strip('… ')
+    pieces = [piece.strip() for piece in normalise_quote(shown).split('…')]
+    if kind == 'quotation' and len(pieces) > 1:
+        return 'a quotation cannot have an omission'
+    end = 0
+    for index, piece in enumerate(pieces):
+        if not piece:
+            return 'quoted text has an empty part'
+        for match in whole_words(piece).finditer(registered, end):
+            before = registered[:match.start()].replace('… ', '')
+            if index and registered[end:match.start()].strip():
+                break
+            if not index and (prefix_cut or not before or before.endswith(('. ', '? ', '! '))):
+                break
+        else:
+            return f'quoted text does not match the registered quote: {piece!r}'
+        end = match.end()
+    return None
 
 
 def format_ratio(value):
@@ -539,6 +589,8 @@ class Data:
             if 'short' in source and (not isinstance(source['short'], str)
                                       or not source['short'].strip() or len(source['short']) > 24):
                 fail('content/sources.json', line, f'source {key!r} short must be a non-empty string of at most 24 characters')
+            if 'author' in source and (not isinstance(source['author'], str) or not source['author'].strip()):
+                fail('content/sources.json', line, f'source {key!r} author must be a non-empty string')
             validate_url(source['url'], 'content/sources.json', line, f'source {key!r}', external_only=True)
             if 'supporting_url' in source:
                 validate_url(source['supporting_url'], 'content/sources.json', line,
@@ -566,6 +618,8 @@ class Data:
                 fail('content/facts.json', line, f'fact {key!r} has unknown source id {fact["source"]!r}')
             if 'value' in fact:
                 number(fact['value'], 'content/facts.json', line, f'fact {key!r} value')
+            if 'note' in fact and (not isinstance(fact['note'], str) or not fact['note'].strip()):
+                fail('content/facts.json', line, f'fact {key!r} note must be a non-empty string')
             validate_evidence(key, fact, 'content/facts.json', line)
             validate_variants(key, fact, 'content/facts.json', line)
             dependencies = fact.get('dependencies', [])
@@ -705,6 +759,37 @@ class PageRenderer:
             fail(self.path, line, 'label period must appear exactly once in the label')
         before, after = label.split(period)
         return esc(before) + self.period_text(fact_id, period, line) + esc(after)
+
+    def shown_text(self, node):
+        """The words a reader sees inside a node, without source chips."""
+        parts = []
+        for child in node.children:
+            if isinstance(child, Text):
+                parts.append(child.value)
+            elif child.tag == 'x-fact':
+                fact = self.fact(require(child.attrs, 'id', self.path, child.line), child.line)
+                parts.append(self.display(fact, child.attrs, child.line))
+            elif child.tag == 'x-period':
+                parts.append(require(child.attrs, 'value', self.path, child.line))
+            elif child.tag.startswith('x-') and child.tag not in ('x-src', 'x-rhetoric'):
+                fail(self.path, child.line, f'<{child.tag}> is not allowed inside x-quote')
+            else:
+                space = ' ' if child.tag in BLOCK_TAGS or child.tag == 'br' else ''
+                parts.append(space + self.shown_text(child) + space)
+        return ''.join(parts)
+
+    def check_quote(self, node, fact, cite, kind):
+        if not fact.get('quote') or fact.get('evidence_type') not in ('sentence', 'excerpt'):
+            fail(self.path, node.line, f'x-quote fact {node.attrs["fact"]!r} needs a registered sentence or excerpt')
+        error = quote_error(self.shown_text(node), fact['quote'], kind, node.attrs.get('prefix-cut') == 'yes')
+        if error:
+            fail(self.path, node.line, error)
+        source = self.data.sources[fact['source']]
+        names = [normalise_quote(source.get(name, '')).casefold() for name in ('publisher', 'title', 'short', 'author')]
+        for part in cite.split(','):
+            part = normalise_quote(part).casefold()
+            if not part or not any(whole_words(part).search(name) for name in names):
+                fail(self.path, node.line, f'x-quote cite {part!r} is not named in source {fact["source"]!r}')
 
     def render_children(self, node, out):
         for child in node.children:
@@ -864,6 +949,7 @@ class PageRenderer:
                 fail(self.path, line, 'x-quote has an invalid quotation kind or prefix cut')
             if attrs.get('prefix-cut') == 'yes' and kind != 'excerpt':
                 fail(self.path, line, 'only an excerpt can have a prefix cut')
+            self.check_quote(node, quote_fact, cite, kind)
             marker = '<span aria-label="Omitted beginning">[...]</span> ' if attrs.get('prefix-cut') == 'yes' else ''
             label = 'Excerpt' if kind == 'excerpt' else 'Quotation'
             wrap(f'<blockquote class="pull-quote"><div>{marker}',
@@ -1006,6 +1092,8 @@ class PageRenderer:
             wrap('<div class="cta">', '</div>')
         elif tag == 'x-section':
             sec_id = identifier(attr('id'), self.path, line, 'section')
+            aliases = ''.join(f'<span class="anchor-alias" id="{esc_attr(identifier(alias, self.path, line, "section alias"))}"></span>'
+                              for alias in (attr('aliases').split() if 'aliases' in attrs else ()))
             self.section_count += 1
             ordinal = attrs.get('ordinal')
             if ordinal is not None and ordinal != 'yes':
@@ -1018,7 +1106,7 @@ class PageRenderer:
             # This exact label uses "first" for priority, not a measured ordinal.
             label_markup = ('Context <span data-nonclaim="owner-rhetoric">first</span>'
                             if label == 'Context first' else esc(label))
-            wrap(f'<section class="section" id="{esc_attr(sec_id)}"><div class="container"><p class="eyebrow">{label_markup}</p><h2>{prefix}{esc(attr("title"))}</h2>', '</div></section>')
+            wrap(f'<section class="section" id="{esc_attr(sec_id)}">{aliases}<div class="container"><p class="eyebrow">{label_markup}</p><h2>{prefix}{esc(attr("title"))}</h2>', '</div></section>')
         elif tag == 'x-rhetoric':
             phrase = ''.join(child.value for child in node.children if isinstance(child, Text))
             if any(not isinstance(child, Text) for child in node.children) or phrase not in OWNER_RHETORIC:
@@ -1041,24 +1129,29 @@ class PageRenderer:
                 date += ' (unverified)'
             supporting_link = (f' <a href="{esc_attr(source["supporting_url"])}">Author-uploaded copy</a>.'
                                if source.get('supporting_url') else '')
+            quotes_original = (' This is a report of the original source.'
+                               if str(source.get('kind')).startswith('secondary') else '')
             result.append(f'<li id="src-{esc_attr(source_id)}"><p id="cite-{esc_attr(source_id)}"><strong>{self.fact_text(first_id, source["publisher"], "publisher")}</strong>. '
                           f'<a href="{esc_attr(source["url"])}">{self.fact_text(first_id, source["title"], "source-title")}</a>. '
-                          f'{self.fact_text(first_id, date, "publication-date")}.{supporting_link}</p>')
+                          f'{self.fact_text(first_id, date, "publication-date")}.{supporting_link}{quotes_original}</p>')
             if facts:
                 result.append('<ul class="source-facts">')
                 for fid, fact in facts:
+                    scope = (f'{self.fact_text(fid, fact["scope"], "scope")}'
+                             f'<p>{self.fact_text(fid, period_label(fact), "period")}</p>')
+                    note = f'<p>{self.fact_text(fid, note_label(fact), "note")}</p>' if 'note' in fact else ''
                     if fact.get('evidence_status') == 'unverified' or fact['evidence_type'] == 'source-only':
-                        result.append(f'<li data-fact="{esc_attr(fid)}">{self.fact_text(fid, fact["scope"], "scope")}</li>')
+                        result.append(f'<li data-fact="{esc_attr(fid)}">{scope}{note}</li>')
                         continue
                     kind = fact['evidence_type']
                     labels = {'sentence': 'Show the exact sentence', 'excerpt': 'Show the source excerpt',
                               'table-data': 'Show the table data', 'chart-data': 'Show the chart data'}
                     label = 'Show the timeline data' if kind == 'table-data' and fact.get('evidence_format') == 'timeline' else labels[kind]
-                    locator = (f'<p>{self.fact_text(fid, fact["evidence_locator"], "locator")}</p>' if kind in ('table-data', 'chart-data') else '')
+                    locator = (f'<p>{self.fact_text(fid, fact["evidence_locator"], "locator")}</p>' if fact.get('evidence_locator') else '')
                     quote_attr = (' data-source-evidence="true"'
                                   if kind in ('sentence', 'excerpt') and any(char in fact['quote'] for char in '—–')
                                   else '')
-                    result.append(f'<li data-fact="{esc_attr(fid)}">{self.fact_text(fid, fact["scope"], "scope")}<details><summary>{esc(label)}</summary>{locator}<p{quote_attr}>{self.fact_text(fid, fact["quote"], "evidence")}</p></details></li>')
+                    result.append(f'<li data-fact="{esc_attr(fid)}">{scope}<details><summary>{esc(label)}</summary>{locator}<p{quote_attr}>{self.fact_text(fid, fact["quote"], "evidence")}</p>{note}</details></li>')
                 result.append('</ul>')
             result.append('</li>')
         result.append('</ol></div></section>')
@@ -1214,6 +1307,7 @@ class BodyLint(HTMLParser):
             'scope': [fact['scope']], 'evidence': [fact.get('quote')],
             'locator': [fact.get('evidence_locator')], 'publisher': [source['publisher']],
             'source-title': [source['title']], 'publication-date': [date],
+            'period': [period_label(fact)], 'note': [note_label(fact)] if 'note' in fact else [],
             'reference-period': list(reference_period_values(fact)),
             'citation': [f'{citation_name} {citation_year}'],
         }
@@ -1253,7 +1347,7 @@ class BodyLint(HTMLParser):
                     offsets.append(((path, line), owner))
                     if char == '\n':
                         line += 1
-            matches = list(NUMBER_WORDS.finditer(text)) + list(re.finditer(r'\d+', text))
+            matches = list(NUMBER_WORDS.finditer(text)) + list(NUMBER_TOKEN.finditer(text))
             candidates = []
             for match in matches:
                 if match is None:
@@ -1559,7 +1653,6 @@ class AnchorAudit(HTMLParser):
         self.emitter = emitter
         self.rendered = rendered
         self.body_offset = rendered.index(emitter.finish())
-        self.fixed_footer_offset = rendered.rfind('<a href="corrections.html">Read the corrections record.</a>')
         self.starts = [0] + [m.end() for m in re.finditer('\n', rendered)]
         self.ids = set()
         self.links = []
@@ -1580,9 +1673,7 @@ class AnchorAudit(HTMLParser):
             self.ids.add(attrs['id'])
         href = attrs.get('href') or ''
         if tag == 'a' and href:
-            row, col = self.getpos()
-            offset = self.starts[row - 1] + col
-            self.links.append((href, path, line, offset == self.fixed_footer_offset))
+            self.links.append((href, path, line))
 
     def handle_startendtag(self, tag, attrs):
         self.handle_starttag(tag, attrs)
@@ -1592,17 +1683,14 @@ def check_anchors(audits, base_url):
     base = urlsplit(base_url)
     base_path = base.path.rstrip('/')
     for filename, audit in audits.items():
-        for href, path, line, fixed_footer in audit.links:
+        for href, path, line in audit.links:
             link = urlsplit(href)
-            if fixed_footer and not link.fragment:
-                continue
-            if link.scheme and not link.fragment:
-                continue
             if link.netloc and (link.hostname.lower(), link.port or 443) != (base.hostname.lower(), base.port or 443):
                 continue
-            if not link.fragment and not (link.path.endswith('.html') or link.path.endswith('/')):
+            # An absolute address without a path means the root, not the current page.
+            target = unquote(link.path) or ('/' if link.netloc else '')
+            if not link.fragment and not target.endswith(('.html', '/')):
                 continue
-            target = unquote(link.path)
             if target.startswith('/') and base_path:
                 if target != base_path and not target.startswith(base_path + '/'):
                     fail(path, line, f'unresolved internal path {href!r}')
@@ -1681,22 +1769,30 @@ def site_base_url(root):
 
 def build_dist(strict=False):
     """Build beside dist/ and swap it in only after everything passed."""
+    previous = DIST.with_name(DIST.name + '.previous')
+    if previous.exists() and not DIST.exists():
+        previous.rename(DIST)
     with tempfile.TemporaryDirectory(prefix='datacenterphobia-', dir=DIST.parent) as tmp:
-        fresh, previous = Path(tmp) / 'new', Path(tmp) / 'old'
+        fresh, report = Path(tmp) / 'new', Path(tmp) / 'build-report.json'
         files, _ = build(ROOT, fresh, strict=strict)
         check_site_addresses(ROOT, site_base_url(ROOT))
         copy_static_files(ROOT, fresh)
         # The report is a diagnostic file and must not be public.
-        (fresh / 'build-report.json').replace(ROOT / 'build-report.json')
-        had_previous = DIST.exists()
-        if had_previous:
-            DIST.rename(previous)
+        (fresh / 'build-report.json').replace(report)
+        if previous.exists():
+            # Left over from a run that stopped after its swap: dist/ is complete.
+            shutil.rmtree(previous)
         try:
+            if DIST.exists():
+                DIST.rename(previous)
             fresh.rename(DIST)
-        except OSError:
-            if had_previous:
+        except BaseException:
+            if previous.exists() and not DIST.exists():
                 previous.rename(DIST)
             raise
+        report.replace(ROOT / 'build-report.json')
+        if previous.exists():
+            shutil.rmtree(previous)
     return [name for name in files if name != 'build-report.json']
 
 

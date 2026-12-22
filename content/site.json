@@ -3,7 +3,7 @@
   "base_url": "https://datacenterphobia.itsmrmetaverse.com/",
   "description": "What AI and data centres really use, in energy and water, compared with golf courses, leaking pipes, lawns and flights. And what we get for it. Every number with its source.",
   "booking_url": "https://www.athenas.nl/sprekers/aragorn-meulendijks/",
-  "disclaimer": "This is an argument, built on public data. Every number links to its source and states its year and what it counts. Where a figure is our own arithmetic, the page says so. Found an error? It gets corrected and logged on the corrections page.",
+  "disclaimer": "This is an argument, built on public data. Every number links to its source. The source list states its year, or says that the source gives none, and what it counts. Where a figure is our own arithmetic, the page says so. Found an error? It gets corrected and logged on the corrections page.",
   "json_ld": {
     "@context": "https://schema.org",
     "@type": "WebSite",

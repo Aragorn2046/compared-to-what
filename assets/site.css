@@ -30,7 +30,9 @@ p { margin-bottom: 1em; }
 .container, .container-wide { width: min(100% - 40px, 1080px); margin-inline: auto; }
 .container-wide { width: min(100% - 40px, 1200px); }
 .prose { max-width: 720px; }
-.section { padding-block: clamp(64px, 9vw, 112px); border-top: 1px solid var(--line); }
+.section { position: relative; padding-block: clamp(64px, 9vw, 112px); border-top: 1px solid var(--line); }
+/* An old address of a section scrolls to the same place as the section itself. */
+.anchor-alias { position: absolute; top: -1px; left: 0; }
 .eyebrow { margin-bottom: 18px; color: var(--muted); font: 500 11px/1.6 var(--mono); letter-spacing: .12em; text-transform: uppercase; }
 .skip-link { position: fixed; z-index: 20; top: 8px; left: 8px; transform: translateY(-160%); padding: 10px 16px; background: var(--bg); color: var(--gold); }
 .skip-link:focus { transform: none; }

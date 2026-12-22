@@ -1,6 +1,8 @@
 """Checks on the real site: settled wording, address, sources and strict lint."""
 import contextlib
+import html
 import io
+import json
 import re
 import shutil
 import tempfile
@@ -15,7 +17,7 @@ PAGES = ('index.html', 'corrections.html')
 
 OWNER_SENTENCES = (
     "AI currently already helps design chips, control data-centre cooling and improve AI training, but soon it will completely autonomously do all of those things, better than any human can. Just look at the latest paper by Anthropic on what they expect AI's progress in terms of capabilities to be in 2027. Superintelligence as early as Summer 2027. Agents with autonomous working horizons that are practically infinite.",
-    'In that paper, 69% of the modelled cases reach a level that its authors call plausibly beyond even the best human experts by the end of 2028.',
+    'In that paper, 69% of the modelled cases reach a level that its authors call plausibly beyond even the best human experts by the end of 2028 if AI is not slowed down, and its baseline cases get there between June 2027 and September 2028.',
     'What the record shows is that the thing people feared most turned out to be one of the safest ways we have to make power, and that it took forty years to find our way back.',
     "it'll take us another forty years to get back to where we could have been. Forty years of cures we didn't find and problems we didn't solve.",
     'Whenever people complain about the electricity AI needs, they leave one thing out of the calculation: what that demand is building.',
@@ -32,6 +34,8 @@ SETTLED_FACTS = (
     'By the end of 2025, 2,350 disaster-related deaths were officially recognised in Fukushima prefecture, including deaths linked to evacuation and displacement.',
     '64 gigatonnes of CO2-equivalent greenhouse gas emissions',
     "Microsoft has a contract for 50 megawatts with Helion's Orion fusion plant, which is being built in Washington State and designed to deliver at least 50 megawatts, with initial operations targeted for 2028.",
+    "plans to raise that plant's output and to explore new small reactors, to add new energy to the grid",
+    'Superintelligence as early as Summer 2027.',
 )
 
 REMOVED_TEXTS = (
@@ -42,6 +46,11 @@ REMOVED_TEXTS = (
     'leave something out of the calculation',
     'helps drive the development',
 )
+
+
+# Section ids that the page before December 2026 linked to.
+OLD_BOOKMARKS = ('changelog', 'criticisms', 'datacenters', 'denominator', 'featured-source', 'kennedy',
+                 'nuclear', 'resources', 'sources', 'update-2026')
 
 
 class Page(HTMLParser):
@@ -111,10 +120,42 @@ class RealSiteTests(unittest.TestCase):
             with self.subTest(sentence=sentence):
                 self.assertTrue(sentence in self.pages['index.html'].text, 'sentence is missing or changed')
 
+    def test_the_69_percent_figure_leads_to_its_evidence(self):
+        output = self.files['index.html']
+        registry = {name: json.loads((build.ROOT / f'content/{name}.json').read_text(encoding='utf-8'))
+                    for name in ('facts', 'sources')}
+        fact = registry['facts']['anthropic-rsi-69']
+        figure = 'data-fact="anthropic-rsi-69" data-proof="display">69%'
+        paragraphs = [text for text in re.findall(r'<p\b[^>]*>.*?</p>', output, re.S) if figure in text]
+        self.assertEqual(len(paragraphs), 1)
+        self.assertRegex(paragraphs[0].split(figure, 1)[1],
+                         r'^[^<]*</span>\s*<a class="source-chip [^>]*href="#src-anthropic-rsi-2026"')
+        url = html.escape(registry['sources']['anthropic-rsi-2026']['url'])
+        self.assertIn(f'<a href="{url}">that paper</a>', paragraphs[0])
+        item = output.split('<li id="src-anthropic-rsi-2026">', 1)[1].split('<li id="src-', 1)[0]
+        self.assertIn(f'data-fact="anthropic-rsi-69" data-proof="evidence">{html.escape(fact["quote"])}</span>', item)
+
+    def test_old_bookmarks_still_work(self):
+        ids = {attrs['id'] for _, attrs in self.pages['index.html'].elements if 'id' in attrs}
+        for name in OLD_BOOKMARKS:
+            with self.subTest(id=name):
+                self.assertIn(name, ids)
+
     def test_settled_facts_are_present(self):
         for text in SETTLED_FACTS:
             with self.subTest(text=text):
                 self.assertTrue(text in self.pages['index.html'].text, 'text is missing or changed')
+
+    def test_golf_correction_names_the_worldwide_comparison_first(self):
+        rows = [row for row in re.findall(r'<tr\b.*?</tr>', self.files['corrections.html'], re.S)
+                if 'Golf against data centres' in Page(row).text]
+        self.assertEqual(len(rows), 1)
+        text = Page(rows[0]).text
+        worldwide = "between three and four times the IEA's 2023 estimate for all data centres in the world"
+        united_states = 'A separate comparison, for the United States alone: it is about thirty times'
+        for part in (worldwide, united_states):
+            self.assertEqual(text.count(part), 1, part)
+        self.assertLess(text.index(worldwide), text.index(united_states))
 
     def test_removed_texts_stay_gone(self):
         for name, page in self.pages.items():
@@ -176,6 +217,12 @@ class RealSiteTests(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaisesRegex(build.BuildError, 'untagged number.*Summer 2027'):
                     build.build(root, root / 'out', strict=True)
+
+
+class RedirectTests(unittest.TestCase):
+    def test_old_address_sends_every_path_to_the_new_address(self):
+        rules = (build.ROOT / 'redirect/_redirects').read_text(encoding='utf-8').splitlines()
+        self.assertEqual([rule.split() for rule in rules], [['/*', BASE_URL + ':splat', '301']])
 
 
 if __name__ == '__main__':
