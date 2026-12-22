@@ -11,4 +11,3 @@ __pycache__/
 *.pyc
 dist/
 dist.previous/
-build-report.json

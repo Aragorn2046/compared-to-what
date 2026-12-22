@@ -233,6 +233,12 @@ def chart_quantity(fact):
     return text if rounded else '0', rounded != value
 
 
+APPROXIMATION = r'(?:about|around|nearly|close to) '
+POINT = re.compile(rf'(?:{APPROXIMATION})?'
+                   r'(?P<amount>(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.(?P<decimals>\d+))?) '
+                   r'(?!(?:to|or|and)\b)', re.I)
+
+
 def validate_quantity(fact, key, path, line):
     if not {'value', 'unit'}.intersection(fact):
         return
@@ -240,35 +246,32 @@ def validate_quantity(fact, key, path, line):
     if not isinstance(unit, str) or not unit.strip():
         fail(path, line, f'fact {key!r} needs a non-empty unit')
     value = Decimal(str(number(fact.get('value'), path, line, f'fact {key!r} value')))
-    annual = unit.endswith(' per year')
     words = unit.removesuffix(' per year')
-    shown = chart_quantity(fact)[0] + ' ' + words
-    ending = (r'(?=(?i:\s+(?:per|a|each|every)\s+year)?(?:\Z|[.,;:)]|\s+[=(]))'
-              if annual else r'(?![\w/])')
-    suffix = re.compile(ending)
     display = fact['display']
-    amounts = list(re.finditer(rf'(?P<amount>{NUMBER_TOKEN.pattern})\s+{re.escape(words)}(?!\w)', display))
-    message = f'fact {key!r} needs {shown!r} in display or note'
-    if amounts:
-        for match in amounts:
-            amount = match['amount'].replace(',', '')
-            digits = re.fullmatch(r'(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.(\d+))?', match['amount'])
-            if (not digits or Decimal(amount) != Decimal(format(value, f'.{len(digits[1] or "")}f'))
-                    or not suffix.match(display, match.end())):
-                fail(path, line, message)
-    elif not re.search(r'(?<![\w.,+−-])' + re.escape(shown) + ending, fact.get('note', '')):
-        fail(path, line, message)
-    if annual:
-        years = re.findall(r'\b[0-9]{4}(?:\s*[-–—/]\s*[0-9]{2}\b(?!-\d\d\b))?\b(?!\.\d)', str(fact['year']))
-        if not (len(years) == 1 and len(years[0]) == 4 and years[0] != '0000') and not any(
-                re.search(r'\b(?:per\s+year|a\s+year|one\s+year|annual\w*|365)\b', fact.get(field) or '', re.I)
+    point = POINT.match(display)
+    tail = display[point.end():] if point else ''
+    if not tail or not tail[0].isalpha():
+        fail(path, line, f'fact {key!r} display must start with a point quantity')
+    if tail in (words, unit):
+        precision = len(point['decimals'] or '')
+        if Decimal(point['amount'].replace(',', '')) != Decimal(format(value, f'.{precision}f')):
+            fail(path, line, f'fact {key!r} display does not match the value at its shown precision')
+    else:
+        shown = chart_quantity(fact)[0] + ' ' + words
+        suffix = '(?: per year)?' if words != unit else ''
+        if not re.search(rf'= (?:about )?{re.escape(shown)}{suffix}\.\Z', fact.get('note', '')):
+            fail(path, line, f"fact {key!r} note must end with '= {shown}.'")
+    if words != unit:
+        year = fact['year']
+        if type(year) is not int and not re.fullmatch(r'[0-9]{4}(?: \(projection\))?', str(year)) and not any(
+                re.search(r'\b(?:per\s+year|annual\w*|365)\b', fact.get(field) or '', re.I)
                 for field in ('quote', 'note', 'scope')):
             fail(path, line, f'fact {key!r} needs an annual basis')
 
 
 def bar_text(fact):
     value, rounded = chart_quantity(fact)
-    approximate = rounded or re.match(r'(?:about|around|nearly)\b', fact['display'], re.I)
+    approximate = rounded or re.match(APPROXIMATION, fact['display'], re.I)
     return f'{"about " if approximate else ""}{value} {fact["unit"]}'
 
 
@@ -814,10 +817,6 @@ class PageRenderer:
                 fact_id = require(row.attrs, 'fact', self.path, row.line)
                 f = self.fact(fact_id, row.line)
                 self.quantities.add(fact_id)
-                if re.match(r'\s*(?:up\s+to|at\s+(?:least|most)|(?:more|less|fewer)\s+than|'
-                            r'over|under|no\s+more\s+than|almost)\b',
-                            f['display'], re.I):
-                    fail(self.path, row.line, 'a limit cannot be drawn as a bar')
                 val = number(f.get('value'), self.path, row.line, 'bar value')
                 if f.get('unit') != unit:
                     fail(self.path, row.line, 'bar canonical unit must match chart unit')
@@ -1105,7 +1104,6 @@ class BodyLint(HTMLParser):
         self.starts = [0] + [m.end() for m in re.finditer('\n', rendered)]
         self.root = {'tag': '', 'attrs': {}, 'children': [], 'where': (path, 1)}
         self.stack = [self.root]
-        self.claims = []
 
     def where(self, position=None):
         line, col = position or self.getpos()
@@ -1217,16 +1215,12 @@ class BodyLint(HTMLParser):
             if other not in self.data.facts:
                 fail(path, line, 'ratio needs a second registered fact')
             valid = value == ratio_text(fact, self.data.facts[other], value.startswith('About'), path, line)
-            self.claims.append({'claim': value, 'facts': [fact_id, other],
-                                'sources': [source_id, self.data.facts[other]['source']]})
         else:
             if proof == 'bar' and 'value' in fact:
                 expected['bar'] = [bar_text(fact)]
             valid = proof in expected and value in expected[proof]
             if proof == 'citation':
                 valid = valid and tag == 'a' and attrs.get('href') == '#src-' + source_id
-            if proof in (None, 'display', 'reference-period', 'bar'):
-                self.claims.append({'claim': value, 'facts': [fact_id], 'sources': [source_id]})
         if not valid:
             fail(path, line, f'fact {fact_id!r} does not support this exact {proof or "claim"} text')
         return True
@@ -1292,10 +1286,15 @@ def page_filename(slug):
     return f'{slug}.html'
 
 
+def page_path(slug):
+    return '' if slug == 'index' else slug
+
+
 def site_shell(data, page, body):
     site = data.site
     base = site['base_url'].rstrip('/') + '/'
-    canonical = base if page['slug'] == 'index' else base + page_filename(page['slug'])
+    path = page_path(page['slug'])
+    canonical = base + path
     title = f'{page["title"]} | {site["title"]}'
     svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="8" fill="#04060A"/><text x="32" y="46" text-anchor="middle" font-family="sans-serif" font-size="45" fill="#FAD38D">?</text></svg>'
     icon = 'data:image/svg+xml,' + quote(svg, safe='')
@@ -1307,7 +1306,7 @@ def site_shell(data, page, body):
         if not isinstance(item, dict) or not item.get('label') or not item.get('href'):
             fail('content/site.json', 1, 'nav items need label and href')
         validate_url(item['href'], 'content/site.json', 1, 'nav href')
-        current = ' aria-current="page"' if item['href'] == page_filename(page['slug']) else ''
+        current = ' aria-current="page"' if item['href'] in (path or './', canonical) else ''
         nav.append(f'<a href="{esc_attr(item["href"])}"{current}>{esc(item["label"])}</a>')
     groups = []
     if not isinstance(site.get('footer_groups', []), list):
@@ -1356,7 +1355,7 @@ def site_shell(data, page, body):
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
 <header class="site-header"><div class="header-main container-wide">
-  <a class="brand" href="index.html"><picture>
+  <a class="brand" href="./"><picture>
     <source media="(min-width: 900px)" srcset="assets/brand/wordmark-v31-fade-name-800.png">
     <source media="(min-width: 660px)" srcset="assets/brand/wordmark-small-fade-40px.png">
     <source media="(min-width: 560px)" srcset="assets/brand/wordmark-small-fade-32px.png">
@@ -1366,20 +1365,10 @@ def site_shell(data, page, body):
 </div><nav class="site-nav" aria-label="Main navigation">{nav_markup}</nav></header>
 <main id="main">{body}</main>
 <footer class="site-footer"><div class="container-wide footer-grid"><div><p class="footer-title">{esc(site['title'])}</p><p>By Aragorn Meulendijks, Future Historian</p></div>{footer_markup}</div>
-<div class="container-wide footer-meta"><p>{esc(site['disclaimer'])}</p><p><a href="corrections.html">Read the corrections record.</a></p></div></footer>
+<div class="container-wide footer-meta"><p>{esc(site['disclaimer'])}</p><p><a href="corrections">Read the corrections record.</a></p></div></footer>
 </body>
 </html>
 '''
-
-
-def compact_report_json(value):
-    """Keep JSON tokens intact and break only between complete members or items."""
-    if isinstance(value, dict):
-        return '{' + ',\n '.join(json.dumps(key, ensure_ascii=False) + ': ' + compact_report_json(item)
-                                for key, item in value.items()) + '}'
-    if isinstance(value, list):
-        return '[' + ',\n '.join(compact_report_json(item) for item in value) + ']'
-    return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
 
 
 def build(root=ROOT, output_dir=None, strict=False):
@@ -1392,7 +1381,6 @@ def build(root=ROOT, output_dir=None, strict=False):
     if any(stage.iterdir()):
         fail(stage, 1, 'staging folder must be empty')
     data = Data(root)
-    report = {'facts_used_per_page': {}, 'claim_fact_sources_per_page': {}}
     all_facts, all_sources, quantities = set(), set(), set()
     files, origins = {}, {}
     for page in data.site['pages']:
@@ -1403,8 +1391,6 @@ def build(root=ROOT, output_dir=None, strict=False):
         check_line_lengths(rendered, 'content/site.json', path, emitter)
         filename = page_filename(page['slug'])
         files[filename], origins[filename] = rendered, lint.where
-        report['facts_used_per_page'][page['slug']] = list(renderer.facts)
-        report['claim_fact_sources_per_page'][page['slug']] = lint.claims
         all_facts.update(renderer.facts)
         all_sources.update(renderer.sources)
         quantities.update(renderer.quantities)
@@ -1412,8 +1398,6 @@ def build(root=ROOT, output_dir=None, strict=False):
         if 'value' in fact and key not in quantities:
             fail('content/facts.json', data.key_line('facts.json', key),
                  f'fact {key!r} may have a value and unit only for a bar or ratio')
-    report['facts_unused'] = sorted(set(data.facts) - all_facts)
-    report['sources_unused'] = sorted(set(data.sources) - all_sources)
     copy_static_files(root, stage)
     for filename, contents in files.items():
         if (stage / filename).exists():
@@ -1421,9 +1405,8 @@ def build(root=ROOT, output_dir=None, strict=False):
         (stage / filename).write_text(contents, encoding='utf-8')
     check_references(stage, data.site['base_url'], origins)
     check_site_addresses(root, data.site['base_url'], stage)
-    files['build-report.json'] = compact_report_json(report) + '\n'
-    check_line_lengths(files['build-report.json'], 'build-report.json')
-    return files, report
+    return files, {'facts_unused': sorted(set(data.facts) - all_facts),
+                   'sources_unused': sorted(set(data.sources) - all_sources)}
 
 
 def check_line_lengths(contents, default_path, body_path=None, emitter=None):
@@ -1570,6 +1553,12 @@ def check_references(stage, base_url, origins):
         resolved = '/'.join(parts) if target else name
         if target.endswith('/'):
             resolved = '/'.join((*parts, 'index.html'))
+        elif target:
+            suffix = Path(resolved).suffix.casefold()
+            if suffix == '.html' and resolved in ids:
+                fail(path, line, f'reference {url!r} links to a redirect')
+            if not suffix and resolved not in files:
+                resolved += '.html'
         fragment = unquote(link.fragment)
         if resolved not in files or (fragment and fragment not in ids.get(resolved, ())):
             fail(path, line, f'unresolved internal reference {url!r}')
@@ -1609,7 +1598,7 @@ def check_site_addresses(root, base_url, stage=None):
         if not loc.startswith(base):
             raise BuildError(f'sitemap.xml: unexpected address {loc!r}, expected it under {base!r}')
     pages = json.loads(read('content/site.json'))['pages']
-    expected = {base if page['slug'] == 'index' else base + page_filename(page['slug']) for page in pages}
+    expected = {base + page_path(page['slug']) for page in pages}
     if set(locs) != expected:
         raise BuildError('sitemap.xml: addresses differ from the pages in site.json: ' +
                          ', '.join(sorted(set(locs) ^ expected)))
@@ -1673,14 +1662,11 @@ def build_dist(strict=False):
     if previous.exists() and not DIST.exists():
         previous.rename(DIST)
     with tempfile.TemporaryDirectory(prefix='datacenterphobia-', dir=DIST.parent) as tmp:
-        fresh, report = Path(tmp) / 'new', Path(tmp) / 'build-report.json'
+        fresh = Path(tmp) / 'new'
         files, _ = build(ROOT, fresh, strict=strict)
-        report.write_text(files['build-report.json'], encoding='utf-8')
         if previous.exists():
             # Left over from a run that stopped after its swap: dist/ is complete.
             shutil.rmtree(previous)
-        current_report = ROOT / 'build-report.json'
-        current_report.unlink(missing_ok=True)
         try:
             if DIST.exists():
                 DIST.rename(previous)
@@ -1691,8 +1677,7 @@ def build_dist(strict=False):
             raise
         if previous.exists():
             shutil.rmtree(previous)
-        report.replace(current_report)
-    return [name for name in files if name != 'build-report.json']
+    return list(files)
 
 
 def main(argv=None):

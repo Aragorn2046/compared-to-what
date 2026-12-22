@@ -8,9 +8,9 @@ python3 build.py --lint --strict
 python3 build.py --strict
 ```
 
-Lint and build run the same checks on a freshly staged site. References may use a relative URL, `http`, or `https`. Only `<link rel="icon">` can use `data:image/`. The build checks schemes before skipping external hosts. Each local HTML or CSS reference must resolve to a file. A directory URL ending in `/` resolves to its `index.html`. Any fragment must match a unique ID. Use root-relative or absolute references in `404.html`.
+Lint and build check a freshly staged site. Link to the home page at `/` and use the slug without `.html` for other pages. For example, `/corrections` serves `corrections.html`. Links to local `.html` pages fail because they redirect. A directory URL ending in `/` resolves to `index.html`. Each local HTML or CSS reference must resolve, and any fragment must match a unique ID. Use root-relative or absolute references in `404.html`. References may be relative, `http`, or `https`. Only `<link rel="icon">` can use `data:image/`.
 
-Use regular files for content and published assets. The build rejects symlinks. When staging passes, the build removes the old `build-report.json`, replaces `dist/`, then puts the new report in place. An interrupted swap leaves no report. If only `dist.previous/` remains, the next build restores it. The report lists each page's claims, facts and sources, plus unused fact and source IDs. Lint discards its staging folder.
+Use regular files for content and published assets. Lint discards its staging folder. Once staging passes, the build moves `dist/` to `dist.previous/`, then moves the staged site to `dist/`. If the swap fails, the build restores the old site. After a successful swap, it deletes `dist.previous/`. A later build restores `dist.previous/` if an interruption left it without `dist/`.
 
 Publish the contents of `dist/` to the Cloudflare Pages project for Datacenterphobia. Upload `redirect/` to the project for the old address. Its redirect rule and script preserve the path, query and fragment. The redirect page needs a canonical link and a fallback link to the home page. Every HTTP or HTTPS address on that page must be the home address with or without its trailing slash. Git merges alone do not publish either site.
 
@@ -22,9 +22,9 @@ Register facts in `content/facts.json` with one `display`, a reference period (`
 
 - Use `sentence` for a complete source sentence. Use `excerpt` for a passage with omissions. Mark each omission with `[...]` and record the `start`, `middle` count and `end` in `evidence_cuts`. Keep at least three words or numbers from the source.
 - Use `table-data` or `chart-data` with a locator for reconstructed data. Use `source-only` with a locator for facts backed by a source without a quotation.
-- Give chart and ratio facts a finite `value` and a non-empty `unit`. A number shown with that unit must be non-negative and match the value at the displayed precision. If the display omits that number and unit, put the value rounded to four significant digits and its unit in the calculation note.
-- The quantity check omits a final ` per year` from the unit. After the amount, an annual unit allows the end of the text, one of `. , ; : )`, or a space before `(` or `=`. It may also use “per year”, “a year”, “each year”, or “every year” before the same endings. Give the fact a single calendar year or state the annual basis in its quotation, note, or scope.
-- Bars show each fact's scope and a label with up to four significant digits. Their widths follow the linear scale from zero. Use point values for bars. The label starts with “about” if rounding changes the value or the display starts with “about”, “around”, or “nearly”. Ratios require identical units.
+- Give chart and ratio facts a finite `value` and a `unit`. Start `display` with an unsigned number, a space, and a letter. You can put “about”, “around”, “nearly”, or “close to” before the number. Use a single point value.
+- If `display` contains only that number and its unit, with any allowed prefix, round the value to the precision shown. Otherwise end `note` with the result, for example `= about 41.1 billion litres.` Use the chart amount rounded to four significant digits. For an annual unit, `per year` is optional after the unit in either form. Give an annual fact an integer year or a four-digit year string, which can end in ` (projection)`. The quote, note or scope can also establish the yearly basis with “per year”, “365” or a word starting with “annual”.
+- Bars show each fact's scope and use a linear scale from zero. The amount starts with “about” if it was rounded or the display uses an allowed prefix. Ratios require identical units.
 - Page and site titles, descriptions and structured-data strings must have no digits or number words. The structured-data `@context` is exempt. The text of `llms.txt` and the visible text of `404.html` follow the same rule outside URLs.
 
 ## Edit pages

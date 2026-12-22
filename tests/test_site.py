@@ -177,15 +177,23 @@ class RealSiteTests(unittest.TestCase):
         self.assertEqual(self.pages['index.html'].element_text['h1'].strip(), 'Datacenterphobia')
         for name, page in self.pages.items():
             with self.subTest(page=name):
-                address = BASE_URL + ('' if name == 'index.html' else name)
+                address = BASE_URL + ('' if name == 'index.html' else Path(name).stem)
                 self.assertTrue(page.element_text['title'].endswith('| Datacenterphobia'))
                 self.assertEqual(page.element_text['footer-title'], 'Datacenterphobia')
                 self.assertEqual(page.attribute('link', 'rel', 'canonical', 'href'), [address])
                 self.assertEqual(page.attribute('meta', 'property', 'og:url', 'content'), [address])
+                payload = self.files[name].split('<script type="application/ld+json">', 1)[1].split('</script>', 1)[0]
+                self.assertEqual(json.loads(payload)['url'], BASE_URL)
+                self.assertEqual(page.attribute('a', 'aria-current', 'page', 'href'),
+                                 [] if name == 'index.html' else ['corrections'])
+                links = [attrs['href'] for tag, attrs in page.elements if tag == 'a' and 'href' in attrs]
+                self.assertEqual(links.count('corrections'), 4 if name == 'index.html' else 3)
+                self.assertIn('./', links)
                 self.assertNotIn('compared-to-what.itsmrmetaverse.com', self.files[name].casefold())
 
     def test_hand_written_files_use_the_same_address(self):
         build.check_site_addresses(build.ROOT, BASE_URL)
+        self.assertIn(f']({BASE_URL}corrections)', (build.ROOT / 'llms.txt').read_text(encoding='utf-8'))
 
     def test_source_chips_point_to_a_source_on_the_same_page(self):
         for name, page in self.pages.items():
@@ -207,10 +215,6 @@ class RealSiteTests(unittest.TestCase):
     def test_every_fact_and_source_is_used(self):
         self.assertEqual(self.report['facts_unused'], [])
         self.assertEqual(self.report['sources_unused'], [])
-
-    def test_strict_build_reports_no_open_problems(self):
-        self.assertEqual(set(self.report['claim_fact_sources_per_page']), {'index', 'corrections'})
-        self.assertTrue(all(self.report['claim_fact_sources_per_page'].values()))
 
     def test_strict_lint_notices_a_missing_rhetoric_tag(self):
         phrase = 'Superintelligence as early as Summer 2027.'

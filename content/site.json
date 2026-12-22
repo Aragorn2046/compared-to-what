@@ -12,20 +12,20 @@
     "publisher": {"@type": "Person", "name": "Aragorn Meulendijks"}
   },
   "nav": [
-    {"label": "Context", "href": "index.html#context"},
-    {"label": "Priorities", "href": "index.html#priorities"},
-    {"label": "Results", "href": "index.html#results"},
-    {"label": "Flywheel", "href": "index.html#flywheel"},
-    {"label": "Nuclear", "href": "index.html#nuclear"},
-    {"label": "Clean power", "href": "index.html#building"},
-    {"label": "Sources", "href": "index.html#sources"},
-    {"label": "Corrections", "href": "corrections.html"}
+    {"label": "Context", "href": "./#context"},
+    {"label": "Priorities", "href": "./#priorities"},
+    {"label": "Results", "href": "./#results"},
+    {"label": "Flywheel", "href": "./#flywheel"},
+    {"label": "Nuclear", "href": "./#nuclear"},
+    {"label": "Clean power", "href": "./#building"},
+    {"label": "Sources", "href": "./#sources"},
+    {"label": "Corrections", "href": "corrections"}
   ],
   "footer_groups": [
     {"title": "This site", "links": [
-      {"label": "The argument", "href": "index.html"},
-      {"label": "Corrections", "href": "corrections.html"},
-      {"label": "Sources", "href": "index.html#sources"}
+      {"label": "The argument", "href": "./"},
+      {"label": "Corrections", "href": "corrections"},
+      {"label": "Sources", "href": "./#sources"}
     ]},
     {"title": "Aragorn Meulendijks", "links": [
       {"label": "itsmrmetaverse.com", "href": "https://www.itsmrmetaverse.com/"},
