@@ -1,4 +1,4 @@
-# GEO audit — compared-to-what
+# GEO audit — Datacenterphobia
 
 ## Applied (this branch)
 - [x] Three-tier robots.txt
@@ -16,7 +16,7 @@ Inspect each HTML file in this repo:
 - Open Graph + Twitter Card meta — verify on every page.
 
 ## Production URL
-https://compared-to-what.itsmrmetaverse.com — confirm correctness against the actual deployment (CNAME / DNS).
+https://datacenterphobia.itsmrmetaverse.com — confirm correctness against the actual deployment (CNAME / DNS).
 
 ## Reference
 See [Stop Optimizing for Clicks. Start Optimizing for Citations.](https://parallax.itsmrmetaverse.com/article/stop-optimizing-for-clicks-start-optimizing-for-citations) for the full verified GEO field manual.

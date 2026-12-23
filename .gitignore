@@ -7,3 +7,7 @@ config.json
 node_modules/
 .backups/
 .wrangler/
+__pycache__/
+*.pyc
+dist/
+dist.previous/
