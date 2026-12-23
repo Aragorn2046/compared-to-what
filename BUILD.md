@@ -12,7 +12,7 @@ Lint and build check a freshly staged site. Link to the home page at `/` and use
 
 Use regular files for content and published assets. Lint discards its staging folder. Once staging passes, the build moves `dist/` to `dist.previous/`, then moves the staged site to `dist/`. If the swap fails, the build restores the old site. After a successful swap, it deletes `dist.previous/`. Only one build can run at a time, and a second one stops without changes. A later build restores `dist.previous/` if an interruption left it without `dist/`.
 
-Publish the contents of `dist/` to the Cloudflare Pages project for Datacenterphobia. Upload `redirect/` to the project for the old address. Its redirect rule and script preserve the path, query and fragment. The script tag must have no attributes. The redirect page needs a canonical link and a fallback link to the home page. Every HTTP or HTTPS address on that page must be the home address with or without its trailing slash. Git merges alone do not publish either site.
+A push to `main` publishes the site: a scheduled job builds that commit and uploads `dist/` to the Cloudflare Pages project for Datacenterphobia. The project for the old address holds only `redirect/`. Upload nothing else there. Its redirect rule and script preserve the path, query and fragment. The script tag must have no attributes. The redirect page needs a canonical link and a fallback link to the home page. Every HTTP or HTTPS address on that page must be the home address with or without its trailing slash. A change to `redirect/` is not published by a push. Upload it by hand.
 
 ## Edit content
 
