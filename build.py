@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import contextlib
 import datetime
+import fcntl
 import html
 import json
 import math
@@ -194,7 +196,8 @@ def validate_evidence(key, fact, path, line):
 
 # A sign or a decimal or thousands mark directly before or inside a number belongs to it.
 NUMBER_TOKEN = re.compile(r'(?<![^\W\d_])(?<!\d)[-−+.,]*\d+(?:[.,]\d+)*')
-NUMBER_WORDS = re.compile(r'\b(?:zero|nobody|one|single|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|noughties|aughts|tens|teens|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties|hundred|thousand|million|billion|trillion|half|quarter|dozen|twice|double|triple|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\b', re.I)
+# A capital F inside a word marks a name such as AlphaFold, not a multiple such as tenfold.
+NUMBER_WORDS = re.compile(r'\b(?:zero|nobody|one|single|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|noughties|aughts|tens|teens|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties|hundreds?|thousands?|millions?|billions?|trillions?|quadrillions?|half|halves|halved|quarters?|dozens?|twice|double[sd]?|doubling|triple[sd]?|tripling|quadruple[sd]?|(?-i:[A-Za-z][a-z]+fold|[A-Z]+FOLD)|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\b', re.I)
 
 OWNER_RHETORIC = frozenset(('one sentence', 'one sport', 'One sport', 'one country', 'every one of them',
                             'It represents our only realistic avenue to save our world from the pollution and destruction caused by the first 3 industrial revolutions.',
@@ -234,9 +237,10 @@ def chart_quantity(fact):
 
 
 APPROXIMATION = r'(?:about|around|nearly|close to) '
-POINT = re.compile(rf'(?:{APPROXIMATION})?'
-                   r'(?P<amount>(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.(?P<decimals>\d+))?) '
-                   r'(?!(?:to|or|and)\b)', re.I)
+# Accepted wording per chart unit, with the factor that converts it to that unit.
+UNIT_PHRASES = {'billion litres per year': {
+    'billion litres': '1', 'trillion litres': '1000', 'billion cubic metres': '1000',
+    'billion US gallons': '3.785411784', 'million litres a day': '0.365'}}
 
 
 def validate_quantity(fact, key, path, line):
@@ -247,25 +251,29 @@ def validate_quantity(fact, key, path, line):
         fail(path, line, f'fact {key!r} needs a non-empty unit')
     value = Decimal(str(number(fact.get('value'), path, line, f'fact {key!r} value')))
     words = unit.removesuffix(' per year')
-    display = fact['display']
-    point = POINT.match(display)
-    tail = display[point.end():] if point else ''
-    if not tail or not tail[0].isalpha():
-        fail(path, line, f'fact {key!r} display must start with a point quantity')
-    if tail in (words, unit):
-        precision = len(point['decimals'] or '')
-        if Decimal(point['amount'].replace(',', '')) != Decimal(format(value, f'.{precision}f')):
-            fail(path, line, f'fact {key!r} display does not match the value at its shown precision')
-    else:
-        shown = chart_quantity(fact)[0] + ' ' + words
-        suffix = '(?: per year)?' if words != unit else ''
-        if not re.search(rf'= (?:about )?{re.escape(shown)}{suffix}\.\Z', fact.get('note', '')):
-            fail(path, line, f"fact {key!r} note must end with '= {shown}.'")
+    factors = UNIT_PHRASES.get(unit, {words: '1'})
+    suffix = '(?:(?<! a day) per year)?' if words != unit else ''
+    quantity = (rf'(?i:{APPROXIMATION})?((?:[0-9]{{1,3}}(?:,[0-9]{{3}})+|[0-9]+)(?:\.[0-9]+)?) '
+                rf'({"|".join(map(re.escape, factors))}){suffix}')
+    match = re.fullmatch(rf'{quantity}(?: \({quantity}\))?', fact['display'])
+    if not match:
+        fail(path, line, f'fact {key!r} display must be one plain quantity in an accepted unit')
+
+    def half_unit(amount):
+        return Decimal(5).scaleb(min(amount.as_tuple().exponent, 0) - 1)
+
+    for text, phrase in (match.group(1, 2), match.group(3, 4)):
+        if text is None:
+            continue
+        shown, factor = Decimal(text.replace(',', '')), Decimal(factors[phrase])
+        # Strictly less: a whole number must not match the next whole number.
+        if abs(shown * factor - value) >= half_unit(shown) * factor + half_unit(value):
+            fail(path, line, f'fact {key!r} display {text!r} does not match the value at its shown precision')
     if words != unit:
         year = fact['year']
         if type(year) is not int and not re.fullmatch(r'[0-9]{4}(?: \(projection\))?', str(year)) and not any(
-                re.search(r'\b(?:per\s+year|annual\w*|365)\b', fact.get(field) or '', re.I)
-                for field in ('quote', 'note', 'scope')):
+                re.search(r'\b(?:per\s+year|annual\w*)\b', fact.get(field) or '', re.I)
+                for field in ('quote', 'scope')):
             fail(path, line, f'fact {key!r} needs an annual basis')
 
 
@@ -731,8 +739,9 @@ class PageRenderer:
         if not fact.get('quote') or fact.get('evidence_type') not in ('sentence', 'excerpt'):
             fail(self.path, node.line, f'x-quote fact {node.attrs["fact"]!r} needs a registered sentence or excerpt')
         shown = self.shown_text(node)
-        if any(re.search(r'\d\s*(?:--|—|–)\s*\d', text) for text in (fact['quote'], shown)):
-            fail(self.path, node.line, 'a quoted range needs words, not a dash')
+        # Dashes are shown as commas, so a sign or range before a number would be lost.
+        if any(re.search(r'(?:(?:--|[−–—])\s*|(?<!\w)-)[$€£]?[.,]?\d', text) for text in (fact['quote'], shown)):
+            fail(self.path, node.line, 'a quotation needs words, not a dash before a digit')
         if normalise_quote(shown) != normalise_quote(fact['quote']):
             fail(self.path, node.line, 'quoted text does not match the registered quote')
         source = self.data.sources[fact['source']]
@@ -834,7 +843,7 @@ class PageRenderer:
                 label = require(row.attrs, 'label', self.path, row.line)
                 label_markup = self.label_text(row.attrs['fact'], label, row.attrs, row.line)
                 tone = row.attrs.get('tone') or 'muted'
-                if tone not in ('gold', 'muted', 'accent'):
+                if tone not in ('gold', 'muted'):
                     fail(self.path, row.line, f'unknown bar tone {tone!r}')
                 width = value / maximum * 100 if maximum else 0
                 scope = f'<p class="stat-scope">{self.fact_text(row.attrs["fact"], f["scope"], "scope")}</p>'
@@ -868,14 +877,14 @@ class PageRenderer:
                 if video_fact['display'] != title:
                     fail(self.path, line, 'video title must match its registered fact display')
                 title_markup = self.fact_text(attrs['fact'], title)
-                video_chip = self.fact_chip(video_fact, line, inline=True)
+                video_chip = self.fact_chip(video_fact, line)
             else:
                 title_markup = esc(title)
                 video_chip = ''
-            add(f'<div class="video"><a class="video-poster" href="{esc_attr(url)}" '
+            add(f'<div class="video-item"><div class="video"><a class="video-poster" href="{esc_attr(url)}" '
                 f'data-youtube="{esc_attr(video)}" data-start="{esc_attr(start)}" aria-label="Play: {esc_attr(title)}">'
                 f'<img src="https://i.ytimg.com/vi/{esc_attr(video)}/hqdefault.jpg" alt="" loading="lazy">'
-                f'<span class="video-play" aria-hidden="true">▶</span><span class="video-title">{title_markup}</span></a>{video_chip}</div>')
+                f'<span class="video-play" aria-hidden="true">▶</span><span class="video-title">{title_markup}</span></a></div>{video_chip}</div>')
         elif tag == 'x-quote':
             cite, date = attr('cite'), attr('date')
             source, quote_fact_id, date_fact_id = attr('source'), attr('fact'), attr('date-fact')
@@ -1054,14 +1063,14 @@ class PageRenderer:
                 scope = (f'{self.fact_text(fid, fact["scope"], "scope")}'
                          f'<p>{self.fact_text(fid, period_label(fact), "period")}</p>')
                 note = f'<p>{self.fact_text(fid, note_label(fact), "note")}</p>' if 'note' in fact else ''
+                locator = (f'<p>{self.fact_text(fid, fact["evidence_locator"], "locator")}</p>' if fact.get('evidence_locator') else '')
                 if fact['evidence_type'] == 'source-only':
-                    result.append(f'<li data-fact="{esc_attr(fid)}">{scope}{note}</li>')
+                    result.append(f'<li data-fact="{esc_attr(fid)}">{scope}{locator}{note}</li>')
                     continue
                 kind = fact['evidence_type']
                 labels = {'sentence': 'Show the exact sentence', 'excerpt': 'Show the source excerpt',
                           'table-data': 'Show the table data', 'chart-data': 'Show the chart data'}
                 label = 'Show the timeline data' if kind == 'table-data' and fact.get('evidence_format') == 'timeline' else labels[kind]
-                locator = (f'<p>{self.fact_text(fid, fact["evidence_locator"], "locator")}</p>' if fact.get('evidence_locator') else '')
                 quote_attr = (' data-source-evidence="true"'
                               if kind in ('sentence', 'excerpt') and any(char in fact['quote'] for char in '—–')
                               else '')
@@ -1429,6 +1438,7 @@ def check_line_lengths(contents, default_path, body_path=None, emitter=None):
 CSS_TOKEN = re.compile(r"""\/\*.*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?<![\w-])url\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|((?:\\.|[^\s)\\])*))\s*\)""", re.I | re.S)
 CSS_ESCAPE = re.compile(r'\\(?:([0-9a-fA-F]{1,6})\s?|([^\n]))')
 TEXT_SUFFIXES = {'.html', '.css', '.js', '.txt', '.xml'}
+OLD_HOST = 'compared-to-what.'
 URL_TEXT = re.compile(r"""(?:https?://|mailto:)[^\s<>()"']+""", re.I)
 
 
@@ -1461,6 +1471,8 @@ class PublishedHTML(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag in ('head', 'script', 'style', 'template'):
             self.hidden.add(tag)
+        if tag == 'script':
+            self.plain_script = not attrs
         rel = (dict(attrs).get('rel') or '').strip().casefold() if tag == 'link' else ''
         for name, value in attrs:
             value = value or ''
@@ -1489,7 +1501,7 @@ class PublishedHTML(HTMLParser):
             self.visible.append(' ')
 
     def handle_data(self, data):
-        if 'script' in self.hidden:
+        if 'script' in self.hidden and self.plain_script:
             self.scripts.append(data)
         if 'style' in self.hidden:
             self.links.extend(css_links(data, line=self.getpos()[0]))
@@ -1509,6 +1521,8 @@ def check_references(stage, base_url, origins):
         text = path.read_text(encoding='utf-8')
         if contains_prohibited(text):
             fail(name, 1, 'prohibited name in published text')
+        if OLD_HOST in unquote(html.unescape(text)).casefold():
+            fail(name, 1, f'contains the old address {OLD_HOST}')
         origin = origins.get(name, lambda pos: (name, pos[0]))
         if suffix == '.html':
             page = PublishedHTML(origin)
@@ -1520,8 +1534,12 @@ def check_references(stage, base_url, origins):
                 check_figure_free(URL_TEXT.sub('', ''.join(page.visible)), name, 'visible text')
         elif suffix == '.css':
             references.extend((name, url, origin(pos), kind) for url, pos, kind in css_links(text))
-        elif name == 'llms.txt':
-            check_figure_free(URL_TEXT.sub('', text), name, 'text')
+        elif suffix in ('.txt', '.xml'):
+            if name == 'llms.txt':
+                check_figure_free(URL_TEXT.sub('', text), name, 'text')
+            for match in re.finditer(r'(?<=\]\()[^\s)]+|' + URL_TEXT.pattern, text, re.I):
+                url = html.unescape(match[0]) if suffix == '.xml' else match[0]
+                references.append((name, url.rstrip('.,;:!?'), (name, text.count('\n', 0, match.start()) + 1), None))
     for name, url, (path, line), kind in references:
         try:
             link = urlsplit(url.strip())
@@ -1533,6 +1551,8 @@ def check_references(stage, base_url, origins):
             fail(path, line, f'invalid staged reference {url!r}')
         if link.hostname and link.hostname.rstrip('.') != base.hostname.rstrip('.'):
             continue
+        if link.scheme == 'http':
+            fail(path, line, f'reference {url!r} links to a redirect')
         target = unquote(link.path) or ('/' if link.netloc else '')
         if name == '404.html' and not (link.netloc or link.path.startswith('/')):
             fail(path, line, f'relative reference in 404.html: {url!r}')
@@ -1559,6 +1579,8 @@ def check_references(stage, base_url, origins):
                 fail(path, line, f'reference {url!r} links to a redirect')
             if not suffix and resolved not in files:
                 resolved += '.html'
+                if Path(resolved).name == 'index.html' and resolved in ids:
+                    fail(path, line, f'reference {url!r} links to a redirect')
         fragment = unquote(link.fragment)
         if resolved not in files or (fragment and fragment not in ids.get(resolved, ())):
             fail(path, line, f'unresolved internal reference {url!r}')
@@ -1580,9 +1602,8 @@ def check_site_addresses(root, base_url, stage=None):
     texts = {name: read(name, stage or root) for name in ('robots.txt', 'sitemap.xml', 'llms.txt', '404.html')}
     redirect_name = 'redirect/index.html'
     texts[redirect_name] = read(redirect_name)
-    for name, text in texts.items():
-        if 'compared-to-what.' in text.casefold():
-            raise BuildError(f'{name}: contains the old address compared-to-what.')
+    if OLD_HOST in unquote(html.unescape(texts[redirect_name])).casefold():
+        raise BuildError(f'{redirect_name}: contains the old address {OLD_HOST}')
     for found in re.findall(r'[a-z0-9.-]+\.itsmrmetaverse\.com', texts['robots.txt'], re.I):
         if found.casefold() != host:
             raise BuildError(f'robots.txt: unexpected host {found!r}, expected {host!r}')
@@ -1656,6 +1677,17 @@ def copy_static_files(root, stage):
             shutil.copyfile(path, destination)
 
 
+@contextlib.contextmanager
+def build_lock():
+    with open(__file__, 'rb') as file:
+        try:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise BuildError('another build is running, nothing was changed') from None
+        yield
+
+
+@build_lock()
 def build_dist(strict=False):
     """Build beside dist/ and swap it in only after everything passed."""
     previous = DIST.with_name(DIST.name + '.previous')

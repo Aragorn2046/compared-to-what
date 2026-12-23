@@ -1,6 +1,7 @@
 """Safety rules of the generator, proved on a small synthetic site."""
 import contextlib
 import datetime
+import fcntl
 import html
 import io
 import json
@@ -199,7 +200,7 @@ class MarkupSafetyTests(SiteFixture):
         self.assert_page_error('<p><a href="java&#x73;cript:alert(1)">Open</a></p>', 'URL')
 
     def test_unresolved_internal_anchor_is_rejected(self):
-        for href in ('#missing', './#missing', 'missing.html', 'corrections#missing', 'https://example.org/#missing',
+        for href in ('#missing', './#missing', '/correcitons', 'missing.html', 'corrections#missing', 'https://example.org/#missing',
                      'https://example.org/missing.html', 'https://EXAMPLE.org:443/missing.html', 'https://example.org/missing/'):
             with self.subTest(href=href):
                 self.assert_page_error(f'<p><a href="{href}">Go</a></p>', 'unresolved internal reference')
@@ -213,7 +214,7 @@ class MarkupSafetyTests(SiteFixture):
 
     def test_links_to_same_site_html_pages_are_rejected(self):
         for href in ('index.html', '/corrections.html', 'https://EXAMPLE.org/corrections.html?x=1',
-                     '/corrections%2ehtml'):
+                     '/corrections%2ehtml', '/index', 'index', 'https://example.org/index#sources'):
             with self.subTest(href=href):
                 self.assert_page_error(f'<p><a href="{href}">Go</a></p>', 'links to a redirect')
 
@@ -275,7 +276,7 @@ class MarkupSafetyTests(SiteFixture):
         self.assert_error('json_ld must contain no figures', 'content/site.json')
 
     def test_static_page_and_summary_exempt_urls_from_figure_check(self):
-        self.write('llms.txt', '[Example](https://example.org/) https://example.org/2026')
+        self.write('llms.txt', '[Example](https://example.org/) https://other.org/2026')
         self.write('404.html', '<p>Read https://example.org/2026 for details.</p>')
         self.output()
         for filename in ('llms.txt', '404.html'):
@@ -367,10 +368,17 @@ class ClaimTests(SiteFixture):
                 self.output()
 
     def test_untagged_number_words_are_rejected(self):
-        for word in ('one', 'fifth', 'million', 'twice', 'half', 'eighties'):
+        for word in ('one', 'fifth', 'million', 'twice', 'half', 'eighties', 'hundreds', 'thousands', 'millions',
+                     'billions', 'trillions', 'dozens', 'halves', 'quarters', 'quadrillion', 'quadrillions', 'doubled',
+                     'doubles', 'doubling', 'tripled', 'triples', 'tripling', 'quadruple', 'quadrupled', 'halved',
+                     'tenfold', 'Hundredfold', 'TENFOLD'):
             with self.subTest(word=word):
                 self.assert_page_error(f'<p>The study found {word} cases.</p>', 'untagged number')
         self.assert_page_error('<p>The study found se<em>ven</em> cases.</p>', 'untagged number')
+
+    def test_percent_and_names_are_not_number_words(self):
+        self.page = '<p>AlphaFold predicts a percent.</p>'
+        self.output()
 
     def test_nonclaim_marker_cannot_be_authored(self):
         for marker in ('cycle-step', 'owner-rhetoric', 'superseded-claim', 'invented'):
@@ -408,7 +416,7 @@ class QuantityTests(SiteFixture):
 
     def test_zero_disagrees_with_display(self):
         self.facts['second']['value'] = 0
-        self.assert_error('display does not match the value')
+        self.assert_error('does not match the value')
         self.facts['second']['display'] = '0 units'
         self.assertIn('width:0.000000%', self.output())
 
@@ -417,57 +425,57 @@ class QuantityTests(SiteFixture):
         self.page = self.page.replace('unit="units"', 'unit="TWh"')
         self.output()
         self.facts['second']['unit'] = 'tonnes of CO2'
-        self.assert_error("note must end with '= 138 tonnes of CO2\\.'")
-        self.facts['second']['note'] = 'Converted = 138 tonnes of CO2 per year.'
-        self.assert_error('note must end with')
+        self.assert_error('one plain quantity in an accepted unit')
         self.facts['second']['note'] = 'Converted = 138 tonnes of CO2.'
+        self.assert_error('one plain quantity in an accepted unit')
+        self.facts['second']['display'] = '138 tonnes of CO2'
         self.page = self.page.replace('unit="TWh"', 'unit="tonnes of CO2"')
         self.assertIn('>138 tonnes of CO2</span>', self.output())
 
-    def test_quantity_must_start_with_a_point_even_with_a_calculation(self):
+    def test_quantity_must_be_one_plain_number_even_with_a_calculation(self):
         fact = self.facts['second']
-        fact.update(value=4, unit='TWh', note='Calculated = 4 TWh.')
-        self.page = self.page.replace('unit="units"', 'unit="TWh"')
-        for display in ('up to 4 TWh', '≤ 4 TWh', '3–5 TWh', '3 to 5 TWh', '3 or 5 TWh', '3 and 5 TWh',
-                        '−4 TWh', '-4 TWh', '+4 TWh', ',4 TWh', '.4 TWh', '1,00 TWh', '4TWh', '4 ^TWh'):
-            with self.subTest(display=display):
-                fact['display'] = display
-                self.assert_error('display must start with a point quantity', 'content/facts.json')
-
-    def test_quantity_display_takes_precedence_over_the_note(self):
-        fact = self.facts['second']
-        fact.update(value=41.149, unit='billion litres per year', year=2025,
-                    note='Calculated = 41.15 billion litres.')
-        self.page = self.page.replace('unit="units"', 'unit="billion litres per year"')
-        for display in ('42 billion litres', '41.2 billion litres per year', '41.14 billion litres per year'):
-            with self.subTest(display=display):
-                fact['display'] = display
-                self.assert_error('display does not match the value')
-        del fact['note']
-        for display in ('about 41 billion litres', '41.1 billion litres per year', '41.15 billion litres'):
-            with self.subTest(display=display):
-                fact['display'] = display
-                self.assertIn('>about 41.15 billion litres per year</span>', self.output())
-
-    def test_nonmatching_display_needs_note_to_end_with_the_calculation_result(self):
-        fact = self.facts['second']
-        fact.update(value=138, unit='TWh per year', year=2025)
+        fact.update(value=4, unit='TWh per year', year=2025, note='Calculated = 4 TWh.')
         self.page = self.page.replace('unit="units"', 'unit="TWh per year"')
-        for display in ('138 TWh (per day)', '138 TWh/day', '138 TWhs', '138 TWh.', '138 TWh a year'):
+        for display in ('up to 4 TWh', '≤ 4 TWh', '3–5 TWh', '3 to 5 TWh', '3 or 5 TWh', '3 TWh to 5 TWh', '4 TWh or less',
+                        '−4 TWh', '-4 TWh', '+4 TWh', ',4 TWh', '.4 TWh', '1,00 TWh', '4TWh', '4 ^TWh', '4 TWh.',
+                        '4 TWh/day', '4 TWhs', '4 TWh a year', '4 TWh (per day)', '4 TWh (4 TWh) (4 TWh)', '4  TWh', '4 TWh\n'):
             with self.subTest(display=display):
-                fact.update(display=display, note='Calculated = 138 TWh (estimate).')
-                self.assert_error('note must end with')
-        fact['display'] = '138 TWh (per day)'
-        for note in ('Estimated 138 TWh.', 'Calculated = 138 TWh', 'Calculated = 138 TWh. More text.',
-                     'Calculated = around 138 TWh.', 'Calculated = 138 TWh a year.',
-                     'Calculated = 138 TWh per day.', 'Calculated = 138 TWh = 139 TWh.'):
-            with self.subTest(note=note):
-                fact['note'] = note
-                self.assert_error('note must end with')
-        for note in ('Converted = 138 TWh.', 'Converted = about 138 TWh per year.'):
-            with self.subTest(note=note):
-                fact['note'] = note
+                fact['display'] = display
+                self.assert_error('one plain quantity in an accepted unit', 'content/facts.json')
+        for display in ('4 TWh', 'Nearly 4.0 TWh per year', '4 TWh (about 4 TWh)'):
+            with self.subTest(display=display):
+                fact['display'] = display
                 self.output()
+        for display in ('5 TWh', '3 TWh', '4 TWh (5 TWh)'):
+            with self.subTest(display=display):
+                fact['display'] = display
+                self.assert_error('does not match the value')
+        fact.update(unit='TWh', display='4 TWh per year')
+        self.assert_error('one plain quantity in an accepted unit')
+
+    def test_converted_quantities_match_the_value(self):
+        fact = self.facts['second']
+        fact.update(unit='billion litres per year', year=2025, note='Calculated = 4 billion litres.')
+        self.page = self.page.replace('unit="units"', 'unit="billion litres per year"')
+        for value, display in ((2010, 'about 2.0 trillion litres'), (11050, 'about 11 trillion litres'),
+                               (41.1, '10.9 billion US gallons (about 41 billion litres)'),
+                               (8290, 'about 8.3 trillion litres'), (126000, '126 billion cubic metres'),
+                               (956.665, '2,621 million litres a day'), (41.149, '41.15 billion litres per year')):
+            with self.subTest(value=value, display=display):
+                fact.update(value=value, display=display)
+                self.output()
+        for value, display in ((2010, '2.1 trillion litres'), (41.1, '10.7 billion US gallons'),
+                               (41.1, '10.9 billion US gallons (about 42 billion litres)'),
+                               (126000, '127 billion cubic metres'), (956.665, '2,622 million litres a day'),
+                               (41.149, '41.2 billion litres'), (41.149, '41.14 billion litres')):
+            with self.subTest(value=value, display=display):
+                fact.update(value=value, display=display)
+                self.assert_error('does not match the value')
+        for display in ('4 million to 7 million litres', '4 million litres per day', '4 litres',
+                        '11 million litres a day per year'):
+            with self.subTest(display=display):
+                fact.update(value=4, display=display)
+                self.assert_error('one plain quantity in an accepted unit')
 
     def test_annual_quantity_needs_a_single_year_or_an_annual_basis(self):
         fact = self.facts['second']
@@ -483,11 +491,10 @@ class QuantityTests(SiteFixture):
                 fact['year'] = year
                 self.output()
         fact['year'] = '2019-2020'
-        for field, text in (('quote', 'Estimated usage per year.'), ('scope', 'Annualised estimate'),
-                            ('note', 'Calculated using 365 days.')):
+        for field, text in (('quote', 'Estimated usage per year.'), ('scope', 'Annualised estimate')):
             with self.subTest(field=field, text=text), mock.patch.dict(fact, {field: text}):
                 self.output()
-        fact['scope'] = 'Estimated use in one year'
+        fact.update(scope='Estimated use in one year over 365 days', note='Annual use per year.')
         self.assert_error('needs an annual basis', 'content/facts.json')
 
     def test_value_and_unit_are_required_only_for_plots_and_ratios(self):
@@ -540,17 +547,25 @@ class QuoteTests(SiteFixture):
         self.assertIn('It&#x27;s a [...] challenge', markup)
         self.assertIn('<footer><span>Excerpt</span>', markup)
 
-    def test_registered_quote_rejects_digit_ranges(self):
-        for dash in ('–', ' — ', '--'):
-            with self.subTest(dash=dash):
-                self.facts['first'].update(quote=f'The reported range was 10{dash}20.', evidence_type='sentence')
-                self.assert_page_error(self.quote('The reported range was 10, 20.'),
-                                       'a quoted range needs words, not a dash')
+    def test_quote_rejects_a_dash_before_a_digit(self):
+        for text in ('was 10–20', 'was 10 — 20', 'was 10--20', 'was –5%', 'was — 5%', 'was −5%', 'was -5%',
+                     'was --5%', 'was (-5%)', 'was –$5', 'was –.5%'):
+            with self.subTest(text=text):
+                self.facts['first'].update(quote=f'The reported change {text}.', evidence_type='sentence')
+                self.assert_page_error(self.quote(self.facts['first']['quote']), 'not a dash before a digit')
+                self.assert_page_error(self.quote('Other words.'), 'not a dash before a digit')
 
-    def test_shown_quote_rejects_digit_range_split_over_inline_tags(self):
+    def test_shown_quote_rejects_a_dash_split_over_inline_tags(self):
         self.facts['first'].update(quote='The reported range was 10, 20.', evidence_type='sentence')
-        self.assert_page_error(self.quote('The reported range was <span>10</span><em>&ndash;20</em>.'),
-                               'a quoted range needs words, not a dash')
+        self.assert_page_error(self.quote('The reported range was <span>10</span><em>&ndash;</em>20.'),
+                               'not a dash before a digit')
+
+    def test_hyphens_inside_words_and_cuts_before_digits_stay_allowed(self):
+        self.facts['third']['display'] = 'GPT-3.5 used a 615-MW plant [...] 20 times'
+        text = 'The <x-fact id="third"/>.'
+        self.facts['first']['quote'] = 'The GPT-3.5 used a 615-MW plant [...] 20 times.'
+        self.page = self.quote(text).replace('50 units', self.facts['third']['display']) + SOURCES
+        self.output()
 
     def test_dash_between_words_renders_as_a_comma(self):
         text = 'A hard goal–worth pursuing.'
@@ -630,7 +645,10 @@ class EvidenceTests(SiteFixture):
         self.assert_changed_proof_fails('note')
         del fact['quote']
         fact.update(evidence_type='source-only', evidence_locator='Heading')
-        self.assertIn('data-proof="note">Our calculation: 2 x 50 = 100.</span>', self.fact_item())
+        item = self.fact_item()
+        self.assertIn('data-proof="locator">Heading</span></p>', item)
+        self.assertIn('data-proof="note">Our calculation: 2 x 50 = 100.</span>', item)
+        self.assert_changed_proof_fails('locator')
         fact['note'] = ' '
         self.assert_error('note must be a non-empty string', 'content/facts.json')
 
@@ -709,20 +727,27 @@ class ChartTests(SiteFixture):
     def test_bar_labels_are_generated_with_four_significant_digits(self):
         self.chart('first')
         fact = self.facts['first']
-        for value, display, note, label in (
-                (12345, '12.3 thousand units', 'Converted = 12,340 units.', 'about 12,340 units'),
-                (0.00001230, '0.0000123 units', '', '0.0000123 units'),
-                (4, 'nearly 4 units', '', 'about 4 units'),
-                (4, 'around 4 units', '', 'about 4 units'),
-                (4, 'about 4 units', '', 'about 4 units'),
-                (4, 'close to 4 units', '', 'about 4 units')):
+        for value, display, label in (
+                (12345, '12,345 units', 'about 12,340 units'),
+                (0.00001230, '0.0000123 units', '0.0000123 units'),
+                (4, 'nearly 4 units', 'about 4 units'),
+                (4, 'around 4 units', 'about 4 units'),
+                (4, 'about 4 units', 'about 4 units'),
+                (4, 'close to 4 units', 'about 4 units')):
             with self.subTest(value=value, display=display):
                 fact.update(value=value, display=display, unit='units')
-                if note:
-                    fact['note'] = note
-                else:
-                    fact.pop('note', None)
                 self.assertIn(f'data-proof="bar">{label}</span>', self.output())
+
+    def test_unstyled_bar_tone_is_rejected(self):
+        self.facts['first'].update(value=100, unit='units')
+        self.page = '<x-bars title="Chart" unit="units"><x-bar fact="first" label="Row" tone="gold"/></x-bars>' + SOURCES
+        self.output()
+        self.assert_page_error(self.page.replace('gold', 'accent').replace(SOURCES, ''), "unknown bar tone 'accent'")
+
+    def test_video_chip_follows_the_clipped_frame(self):
+        self.page = '<x-video youtube="abcdefghijk" start="0" title="100 units" fact="first"/>' + SOURCES
+        self.assertRegex(self.output(), r'<div class="video-item"><div class="video"><a class="video-poster".*?</a></div>'
+                                        r'<a class="source-chip" [^>]*href="#src-one"[^>]*>Publisher One 2024</a></div>')
 
     def test_every_bar_has_its_scope_even_with_different_sources(self):
         self.chart('first', 'second')
@@ -744,12 +769,12 @@ class ChartTests(SiteFixture):
     def test_ratio_rejects_unequal_units(self):
         self.page = '<x-ratio a="first" b="second"/>' + SOURCES
         self.facts['first'].update(value=100, unit='units')
-        self.facts['second'].update(value=4, unit='litres', note='Converted = 4 litres.')
+        self.facts['second'].update(value=4, unit='litres', display='4 litres')
         self.facts['first']['display'] = 'at least 100 units'
-        self.assert_error('display must start with a point quantity', 'content/facts.json')
+        self.assert_error('one plain quantity in an accepted unit', 'content/facts.json')
         self.facts['first']['display'] = '100 units'
         self.assert_error('ratio facts must use the same unit')
-        self.facts['second']['unit'] = 'units'
+        self.facts['second'].update(unit='units', display='4 units')
         self.assertIn('>about 25 times:</strong>', self.output())
 
     def test_ratio_formatting(self):
@@ -833,6 +858,8 @@ class DistTests(SiteFixture):
             with self.subTest(markup=markup):
                 self.write(name, markup)
                 self.assert_error('invalid staged reference', name)
+        self.write(name, '<a href="http://example.org/corrections">Open</a>')
+        self.assert_error('links to a redirect', name)
         self.write(name, '<link rel="icon" href="data:image/png;base64,AAAA">'
                    '<a href="http://other.example/x">Open</a>')
         self.output()
@@ -973,6 +1000,41 @@ class DistTests(SiteFixture):
         self.assertIn('index.html', self.dist_files())
         self.assertFalse((self.root / 'dist.previous').exists())
 
+    def test_second_build_stops_and_changes_nothing(self):
+        self.write('dist.previous/old.html', 'old')
+        with open(build.__file__, 'rb') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            code, message = self.cli('--strict')
+        self.assertEqual(code, 1)
+        self.assertIn('another build is running', message)
+        self.assertFalse(self.dist.exists())
+        self.assertTrue((self.root / 'dist.previous/old.html').exists())
+        self.assertEqual(self.cli('--strict')[0], 0)
+
+    def test_lock_is_held_during_the_whole_build(self):
+        def nested(*args, **kwargs):
+            build.build_dist()
+
+        with mock.patch.object(build, 'build', nested), self.assertRaisesRegex(build.BuildError, 'another build is running'):
+            build.build_dist()
+
+    def test_links_in_published_text_files_are_resolved(self):
+        base = self.site['base_url']
+        for url, message in ((f'{base}correcitons', 'unresolved'), ('/correcitons', 'unresolved'),
+                             (f'{base}corrections#missing', 'unresolved'), (f'{base}corrections.html', 'links to a redirect'),
+                             (f'{base}index', 'links to a redirect'), ('http://example.org/', 'links to a redirect')):
+            with self.subTest(url=url):
+                self.write('llms.txt', f'[Example]({base})\n[Other]({url})\n')
+                self.assert_error(message, 'llms.txt:2:')
+        self.write('llms.txt', f'[Example]({base}) and {base}corrections#main, or {base}corrections.\n')
+        self.output()
+        for name, addition in (('robots.txt', f'# {base}correcitons\n'), ('sitemap.xml', f'<!-- {base}correcitons -->')):
+            with self.subTest(file=name):
+                original = (self.root / name).read_text()
+                self.write(name, original + addition)
+                self.assert_error('unresolved internal reference', name)
+                self.write(name, original)
+
     def test_site_addresses_reject_each_mismatch(self):
         base = self.site['base_url']
         build.check_site_addresses(self.root, base)
@@ -993,13 +1055,17 @@ class DistTests(SiteFixture):
                 self.assert_address_error(message)
                 self.write(name, original)
 
-    def test_leftover_old_host_is_rejected_in_every_file(self):
-        for name in ('robots.txt', 'sitemap.xml', 'llms.txt', '404.html', 'redirect/index.html'):
-            with self.subTest(file=name):
-                original = (self.root / name).read_text(encoding='utf-8')
-                self.write(name, original + '\nCompared-to-what.itsmrmetaverse.com')
-                self.assert_address_error(f'{name}: contains the old address')
-                self.write(name, original)
+    def test_leftover_old_host_is_rejected_in_every_published_file(self):
+        for name in ('robots.txt', 'sitemap.xml', 'llms.txt', '404.html', 'assets/site.css', 'assets/site.js', 'assets/other.html'):
+            for address in ('https://Compared-to-what.example/', 'https://compared%2Dto-what.example/'):
+                with self.subTest(file=name, address=address):
+                    path = self.root / name
+                    original = path.read_text(encoding='utf-8') if path.exists() else ''
+                    self.write(name, original + f'\n<!-- {address} -->')
+                    self.assert_error('contains the old address', name)
+                    self.write(name, original)
+        self.page = '<p><a href="https://compared-to-what.example/">Old</a></p>'
+        self.assert_error('contains the old address', 'index.html')
 
     def test_redirect_page_requires_its_own_destination(self):
         name = 'redirect/index.html'
@@ -1012,6 +1078,8 @@ class DistTests(SiteFixture):
             (original + f'<a href="{base}&#39;other">Other</a>', 'unexpected address'),
             (original.replace(f'<link rel="canonical" href="{base}">', ''), 'canonical link'),
             (original.replace('<script>', '<!--').replace('</script>', '-->'), 'redirect script'),
+            (original.replace('<script>', '<script type="application/json">'), 'redirect script'),
+            (original.replace('<script>', '<script src="">'), 'redirect script'),
             (original.replace(f'<a href="{base}">Home</a>', '<p>Home</p>'), 'fallback link'),
         )
         for markup, message in cases:

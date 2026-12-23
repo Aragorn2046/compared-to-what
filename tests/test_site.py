@@ -118,6 +118,16 @@ class ChartStyleTests(unittest.TestCase):
             self.assertNotRegex(body, r'(?:^|;)\s*min-width\s*:')
 
 
+    def test_one_scroll_offset_per_layout_clears_the_sticky_header(self):
+        css = (build.ROOT / 'assets/site.css').read_text(encoding='utf-8')
+        desktop, phone = css.split('@media (max-width: 659px)', 1)
+        self.assertNotIn('scroll-margin-top', css)
+        for text, header in ((desktop, 125), (phone, 93)):
+            offsets = re.findall(r'html \{[^}]*scroll-padding-top: (\d+)px', text)
+            self.assertEqual(len(offsets), 1)
+            self.assertGreaterEqual(int(offsets[0]), header)
+
+
 class RealSiteTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
