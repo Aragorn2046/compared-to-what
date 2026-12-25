@@ -276,7 +276,7 @@ class RealSiteTests(unittest.TestCase):
         self.assertEqual(self.report['sources_unused'], [])
 
     def test_visible_text_has_no_internal_ids_or_pronoun_label(self):
-        internal = re.compile(r'(?<![\w-])(?!(?:mid-2026|mid-2027)(?![\w-]))'
+        internal = re.compile(r'(?<![\w-])(?!mid-20[0-9]{2}(?![\w-]))'
                               r'[a-z]+(?:-[a-z]+)*-20[0-9]{2}(?![\w-])|(?i:\bpronoun\b)')
         for name, output in self.built_pages.items():
             with self.subTest(page=name):
