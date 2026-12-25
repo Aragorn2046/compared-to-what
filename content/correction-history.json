@@ -43,6 +43,11 @@
   ],
   "corrections": [
     {
+      "date": "2026-12-25",
+      "item": "Whose paper it is",
+      "before": "The latest paper by Anthropic on what they expect"
+    },
+    {
       "date": "2026-12-08",
       "item": "Golf against data centers",
       "before": "US golf courses use 64 times more water than all data centers in the world (said in talks, never shown here)"
