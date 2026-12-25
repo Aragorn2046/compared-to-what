@@ -52,7 +52,7 @@ CUSTOM_ATTRS = {
     'x-section': {'id', 'label', 'title', 'aliases'}, 'x-rhetoric': set(),
     'x-include': {'name'},
     'x-dots': {'whole', 'part', 'sub', 'count', 'whole-fact', 'part-fact', 'sub-fact', 'columns'},
-    'x-guess': {'id', 'question', 'hint', 'fact', 'min', 'max', 'start', 'step', 'scale', 'suffix'},
+    'x-guess': {'id', 'question', 'hint', 'fact', 'min', 'max', 'start', 'step', 'scale', 'suffix', 'suffix-one'},
 }
 BLOCK_TAGS = frozenset('article aside blockquote caption dd details div dl dt figcaption figure h1 h2 h3 h4 h5 h6 hr li ol p section summary table tbody td tfoot th thead tr ul'.split())
 KNOWN_CUSTOM = CUSTOM_ATTRS.keys()
@@ -766,7 +766,7 @@ class PageRenderer:
         self.source_numbers.setdefault(key, len(self.sources))
         return source
 
-    def chip(self, key, line, inline=False, fact_id=None):
+    def chip(self, key, line, inline=False, fact_id=None, related=()):
         source = self.source(key, line)
         if not fact_id:
             fail(self.path, line, f'source {key!r} needs an associated fact id')
@@ -779,17 +779,23 @@ class PageRenderer:
         if inline:
             visible_label = str(self.source_numbers[key])
             accessible = f' aria-label="{esc_attr(f"Source {visible_label}: {citation_label(source, short=True)}")}"'
+        evidence = f' data-related-facts="{esc_attr(" ".join(related))}"' if related else ''
         return (f'<a class="{chip_class}" data-src="{esc_attr(key)}" data-fact="{esc_attr(fact_id)}" data-proof="citation" href="#src-{esc_attr(key)}" '
-                f'aria-describedby="cite-{esc_attr(key)}"{accessible}>'
+                f'aria-describedby="cite-{esc_attr(key)}"{accessible}{evidence}>'
                 f'{esc(visible_label)}</a>')
 
-    def fact_chip(self, fact, line, inline=False):
-        fact_id = next(key for key, value in self.data.facts.items() if value is fact)
-        chips = [self.chip(fact['source'], line, inline=inline, fact_id=fact_id)]
-        for dependency in fact.get('dependencies', []):
-            dependent_fact = self.data.facts[dependency]
-            if dependent_fact['source'] != fact['source']:
-                chips.append(self.chip(dependent_fact['source'], line, inline=inline, fact_id=dependency))
+    def fact_ids(self, fact_id):
+        return (fact_id, *self.data.facts[fact_id].get('dependencies', []))
+
+    def chips(self, fact_ids, line, inline=True):
+        groups = {}
+        for key in fact_ids:
+            group = groups.setdefault(self.data.facts[key]['source'], {})
+            group[key] = None
+        chips = [self.chip(source, line, inline, fact_id, related)
+                 for source, (fact_id, *related) in groups.items()]
+        if inline:
+            return '<span class="source-chips">&#8288;' + '&#8288;'.join(chips) + '</span>'
         return ' '.join(chips)
 
     def fact_text(self, fact_id, text, proof='display', tag='span'):
@@ -847,8 +853,40 @@ class PageRenderer:
                 fail(self.path, node.line, f'x-quote cite {part!r} is not named in source {fact["source"]!r}')
 
     def render_children(self, node, out):
-        for child in node.children:
+        citations = []
+        for child, following in zip(node.children, node.children[1:] + [None]):
+            if isinstance(child, Node) and child.tag == 'x-src':
+                citations.append(child)
+                continue
+            if isinstance(child, Text) and isinstance(following, Node) and following.tag == 'x-src':
+                if child.value.rstrip() != child.value:
+                    child = Text(child.value.rstrip(), child.line, child.path, child.original)
+                if not child.value:
+                    continue
+            if citations:
+                self.render_citations(citations, out)
+                citations.clear()
             self.render(child, out)
+            if isinstance(child, Node) and child.tag == 'x-fact' and not self.in_quote:
+                citations.append(child)
+        if citations:
+            self.render_citations(citations, out)
+
+    def render_citations(self, citations, out):
+        first = citations[0]
+        fact_ids = []
+        for node in citations:
+            if node.tag == 'x-fact':
+                fact_ids.extend(self.fact_ids(node.attrs['id']))
+                continue
+            source = require(node.attrs, 'id', node.path, node.line)
+            fact_id = require(node.attrs, 'fact', node.path, node.line)
+            if source not in self.data.sources:
+                fail(node.path, node.line, f'unknown source id {source!r}')
+            if self.fact(fact_id, node.line, node.path)['source'] != source:
+                fail(node.path, node.line, f'fact {fact_id!r} does not belong to source {source!r}')
+            fact_ids.append(fact_id)
+        out.add(self.chips(fact_ids, first.line), first.line, path=first.path)
 
     def dots_html(self, node):
         attrs, line, path = node.attrs, node.line, node.path
@@ -891,8 +929,8 @@ class PageRenderer:
                               if re.fullmatch(r'(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)', match[0])), None)
                 if first is None or (first.replace(',', '').lstrip('0') or '0') != str(expected):
                     fail(path, line, f'dots {group}-fact first whole number must be {expected}')
-            legend.append(f'<li><span class="dots-swatch dots-{tone}" aria-hidden="true"></span>'
-                          f'{self.fact_text(key, display)} {self.fact_chip(fact, line)}</li>')
+            legend.append(f'<li><span class="dots-swatch dots-{tone}" aria-hidden="true"></span><span>'
+                          f'{self.fact_text(key, display)}{self.chips(self.fact_ids(key), line)}</span></li>')
         patterns, shapes = [], []
         for tone, start, stop in zip(tones, (part_count, sub_count, 0), (count, part_count, sub_count)):
             if start == stop:
@@ -932,7 +970,9 @@ class PageRenderer:
         return (f'<section class="guess" id="{guess_id}" aria-labelledby="{guess_id}-question">\n'
                 f'<h3 id="{guess_id}-question">{esc(question)}</h3>\n'
                 f'<div class="guess-controls" hidden{config} data-scale="{scale}" '
-                f'data-suffix="{esc_attr(attrs.get("suffix", ""))}" data-answer="{esc_attr(fact["display"])}">\n'
+                f'data-suffix="{esc_attr(attrs.get("suffix", ""))}" '
+                f'data-suffix-one="{esc_attr(attrs.get("suffix-one", attrs.get("suffix", "")))}" '
+                f'data-answer="{esc_attr(fact["display"])}">\n'
                 f'<label for="{guess_id}-range">Your guess</label> <output for="{guess_id}-range"></output>\n'
                 f'<p id="{guess_id}-hint">{esc(hint)}</p>\n'
                 f'<input id="{guess_id}-range" type="range" aria-describedby="{guess_id}-hint">\n'
@@ -981,7 +1021,7 @@ class PageRenderer:
             if self.in_quote:
                 add(f'<a href="#src-{esc_attr(fact["source"])}">{display}</a>')
             else:
-                add(f'<span class="inline-fact">{display} {self.fact_chip(fact, line, inline=True)}</span>')
+                add(display)
         elif tag == 'x-period':
             add(self.period_text(attr('fact'), attr('value'), line))
         elif tag == 'x-dots':
@@ -1008,9 +1048,12 @@ class PageRenderer:
                 if note_fact['source'] != fact['source']:
                     fail(self.path, line, 'stat note fact must share the stat source')
                 note_markup = self.fact_text(note_fact_id, note)
-            add(f'<article class="stat"><p class="stat-value">{self.fact_text(attrs["fact"], fact["display"])}</p>'
+            fact_ids = [key for name in ('fact', 'label-fact', 'note-fact') if attrs.get(name)
+                        for key in self.fact_ids(attrs[name])]
+            add(f'<article class="stat"><p class="stat-value">{self.fact_text(attrs["fact"], fact["display"])}'
+                f'{self.chips(fact_ids, line)}</p>'
                 f'<h3>{label_markup}</h3><p class="stat-note">{note_markup}</p>'
-                f'{self.fact_chip(fact, line)}<p class="stat-scope">{self.fact_text(attrs["fact"], fact["scope"], "scope")}</p></article>')
+                f'<p class="stat-scope">{self.fact_text(attrs["fact"], fact["scope"], "scope")}</p></article>')
         elif tag == 'x-bars':
             title, unit = attr('title'), attr('unit')
             rows = [c for c in node.children if isinstance(c, Node) and c.tag == 'x-bar']
@@ -1045,7 +1088,8 @@ class PageRenderer:
                 out.boundary(row.line, row.path)
                 out.add(f'<tr><th scope="row">{label_markup}</th><td><div class="bar-track" aria-hidden="true">'
                         f'<span class="bar-fill bar-{esc_attr(tone)}" style="width:{width:.6f}%"></span></div>'
-                        f'<span class="bar-value">{self.fact_text(row.attrs["fact"], bar_text(f), "bar")}</span> {self.fact_chip(f, row.line)}{scope}</td></tr>', row.line, path=row.path)
+                        f'<span class="bar-value">{self.fact_text(row.attrs["fact"], bar_text(f), "bar")}'
+                        f'{self.chips(self.fact_ids(row.attrs["fact"]), row.line)}</span>{scope}</td></tr>', row.line, path=row.path)
             add('</tbody></table></figure>')
         elif tag == 'x-bar':
             fail(self.path, line, 'x-bar must be inside x-bars')
@@ -1060,8 +1104,10 @@ class PageRenderer:
             suffix = f' {esc(attrs.get("text"))}' if attrs.get('text') else ''
             periods = (f' (Source periods: {self.period_text(attrs["a"], str(a["year"]), line)}'
                        f' and {self.period_text(attrs["b"], str(b["year"]), line)}.)')
-            add(f'<p class="ratio"><strong data-src="{esc_attr(a["source"])}" data-fact="{esc_attr(attrs["a"])}" data-fact-b="{esc_attr(attrs["b"])}" data-proof="ratio">{text}</strong>{suffix}{periods} '
-                f'{self.fact_chip(a, line, inline=True)} {self.fact_chip(b, line, inline=True)}</p>')
+            fact_ids = (*self.fact_ids(attrs['a']), *self.fact_ids(attrs['b']))
+            add(f'<p class="ratio"><span class="ratio-value"><strong data-src="{esc_attr(a["source"])}" '
+                f'data-fact="{esc_attr(attrs["a"])}" data-fact-b="{esc_attr(attrs["b"])}" data-proof="ratio">{text}</strong>'
+                f'{self.chips(fact_ids, line)}</span>{suffix}{periods}</p>')
         elif tag == 'x-video':
             video, start, title = attr('youtube'), attr('start'), attr('title')
             if not VIDEO_ID.fullmatch(video) or not start.isdecimal():
@@ -1072,7 +1118,7 @@ class PageRenderer:
                 if video_fact['display'] != title:
                     fail(self.path, line, 'video title must match its registered fact display')
                 title_markup = self.fact_text(attrs['fact'], title)
-                video_chip = self.fact_chip(video_fact, line)
+                video_chip = self.chips(self.fact_ids(attrs['fact']), line, inline=False)
             else:
                 title_markup = esc(title)
                 video_chip = ''
@@ -1126,8 +1172,8 @@ class PageRenderer:
                 title_markup = self.fact_text(attrs['title-fact'], title)
             else:
                 title_markup = esc(title)
-            wrap(f'<li class="timeline-event"><p class="timeline-year">{self.fact_text(event_fact_id, year)} '
-                 f'{self.fact_chip(event_fact, line, inline=True)}</p><h3>{title_markup}</h3><div>', '</div></li>')
+            wrap(f'<li class="timeline-event"><p class="timeline-year">{self.fact_text(event_fact_id, year)}'
+                 f'{self.chips(self.fact_ids(event_fact_id), line)}</p><h3>{title_markup}</h3><div>', '</div></li>')
         elif tag == 'x-cycle':
             title = attr('title')
             steps = [child for child in node.children if isinstance(child, Node) and child.tag == 'x-step']
@@ -1157,10 +1203,6 @@ class PageRenderer:
             fail(self.path, line, 'x-step must be inside x-cycle')
         elif tag == 'x-limit':
             wrap(f'<aside class="limit"><h3>{esc(attr("title"))}</h3><div>', '</div></aside>')
-        elif tag == 'x-src':
-            source_id = attr('id')
-            self.source(source_id, line)
-            add(' ' + self.chip(source_id, line, inline=True, fact_id=attr('fact')))
         elif tag == 'x-sources':
             self.source_count += 1
             if self.source_count > 1:
@@ -1183,8 +1225,8 @@ class PageRenderer:
                     item_fact = self.fact(row.attrs['item-fact'], row.line, row.path)
                     if item_fact['display'] != display_item:
                         fail(row.path, row.line, 'correction item must match its registered fact display')
-                    item_markup = (self.fact_text(row.attrs['item-fact'], display_item) + ' ' +
-                                   self.fact_chip(item_fact, row.line, inline=True))
+                    item_markup = (self.fact_text(row.attrs['item-fact'], display_item) +
+                                   self.chips(self.fact_ids(row.attrs['item-fact']), row.line))
                 else:
                     item_markup = esc(display_item)
                 has_body = any(not isinstance(child, Text) or child.value.strip() for child in row.children)
@@ -1454,6 +1496,9 @@ class BodyLint(HTMLParser):
             if 'source-chip-inline' in classes:
                 label = str(self.source_numbers.get(source_id, ''))
                 valid = valid and bool(label) and attrs.get('aria-label') == f'Source {label}: {citation_label(source, short=True)}'
+            related = attrs.get('data-related-facts', '').split()
+            valid = (valid and len(set([fact_id, *related])) == len(related) + 1 and
+                     all(self.data.facts.get(key, {}).get('source') == source_id for key in related))
             valid = valid and value == label
         elif proof == 'ratio':
             other = attrs.get('data-fact-b')

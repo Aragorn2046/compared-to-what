@@ -39,10 +39,18 @@
     const controls = answer.previousElementSibling;
     const range = controls.querySelector('input');
     const output = controls.querySelector('output');
-    const result = document.createElement('p');
+    const result = document.createElement('div');
     result.className = 'guess-result';
     result.tabIndex = -1;
-    const again = makeButton('Guess again', 'button button-secondary');
+    const guessed = document.createElement('p');
+    const solution = document.createElement('p');
+    const valueText = document.createElement('span');
+    valueText.className = 'stat-value';
+    const display = controls.dataset.answer;
+    valueText.textContent = display;
+    solution.append('The answer is ', valueText, /[.!?]$/.test(display) ? '' : '.');
+    const again = makeButton('Guess again', 'guess-again');
+    result.append(guessed, solution, again);
     const log = controls.dataset.scale === 'log';
     const min = Number(controls.dataset.min);
     const max = Number(controls.dataset.max);
@@ -64,7 +72,7 @@
       const value = log ? Math.max(min, Math.min(max, 10 ** position)) : position;
       const text = log && value >= 1e6 ? `${logValues.format(value / 1e6)} million` :
         (log ? logValues : guessedValues).format(value);
-      output.value = text + controls.dataset.suffix;
+      output.value = text + (text === '1' ? controls.dataset.suffixOne : controls.dataset.suffix);
       range.setAttribute('aria-valuetext', output.value);
     };
     const close = () => {
@@ -80,10 +88,7 @@
       showValue();
     });
     controls.querySelector('button').addEventListener('click', () => {
-      const display = controls.dataset.answer;
-      const punctuation = /[.!?]$/.test(display) ? '' : '.';
-      result.textContent = `You guessed ${output.value}. The answer is ${display}${punctuation} `;
-      result.append(again);
+      guessed.textContent = `You guessed ${output.value}.`;
       answer.prepend(result);
       open();
       result.focus();
@@ -149,10 +154,11 @@
       const chip = event.target.closest('a.source-chip');
       if (!chip || !plainClick(event)) return;
       const source = fragmentTarget(chip.hash);
-      const fact = Array.from(source?.querySelectorAll('.source-facts > li') || [])
-        .find((item) => item.dataset.fact === chip.dataset.fact);
+      const keys = [chip.dataset.fact, ...(chip.dataset.relatedFacts?.split(' ') ?? [])];
+      const facts = keys.map((key) =>
+        source?.querySelector(`.source-facts > li[data-fact="${CSS.escape(key)}"]`)).filter(Boolean);
       const title = source?.querySelector('[data-proof="source-title"]')?.closest('a');
-      if (!fact || !title) return;
+      if (!facts.length || !title) return;
       event.preventDefault();
       if (invoker === chip && panel.matches(':popover-open')) {
         panel.hidePopover();
@@ -164,12 +170,14 @@
       const date = source.querySelector('[data-proof="publication-date"]');
       heading.append(titleLink, ' · ', date.textContent);
       panel.replaceChildren(heading);
-      for (const proof of ['scope', 'evidence', 'locator', 'note']) {
-        const field = fact.querySelector(`[data-proof="${proof}"]`);
-        if (!field) continue;
-        const paragraph = document.createElement('p');
-        paragraph.textContent = field.textContent;
-        panel.append(paragraph);
+      for (const fact of facts) {
+        const group = document.createElement('div');
+        for (const field of fact.querySelectorAll('[data-proof="scope"], [data-proof="evidence"], [data-proof="locator"], [data-proof="note"]')) {
+          const paragraph = document.createElement('p');
+          paragraph.textContent = field.textContent;
+          group.append(paragraph);
+        }
+        panel.append(group);
       }
       const sourceListLink = document.createElement('a');
       sourceListLink.href = chip.hash;

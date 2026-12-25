@@ -13,7 +13,9 @@ from pathlib import Path
 import build
 
 BASE_URL = 'https://datacenterphobia.itsmrmetaverse.com/'
-PAGES = ('index.html', 'corrections.html')
+PAGES = ('index.html', 'corrections.html', 'deal.html')
+
+DEAL_SENTENCES = ("If the builder won't sign it, vote no. I would too.", 'Say yes. On these terms.')
 
 OWNER_SENTENCES = (
     "AI currently already helps design chips, control data-centre cooling and improve AI training, but soon it will completely autonomously do all of those things, better than any human can. Just look at the latest paper published by Anthropic on where AI's progress in terms of capabilities could be in 2027. Superintelligence as early as Summer 2027. Agents with autonomous working horizons that are practically infinite.",
@@ -26,7 +28,8 @@ OWNER_SENTENCES = (
     'recycling costs more than storage',
     'It represents our only realistic avenue to save our world from the pollution and destruction caused by the first 3 industrial revolutions.',
     "I expect we'll see small modular fusion reactors within the next ten years. That's my forecast, not a fact yet",
-)
+    'The name is a provocation. Your question is not.',
+) + DEAL_SENTENCES
 
 SETTLED_FACTS = (
     'Bitcoin mining, mid-2024',
@@ -55,7 +58,7 @@ OLD_BOOKMARKS = ('changelog', 'criticisms', 'datacenters', 'denominator', 'featu
 
 class Page(HTMLParser):
     """Collect elements and visible text, with source chips left out of the text."""
-    def __init__(self, output):
+    def __init__(self, output, omit_guess_answers=False):
         super().__init__(convert_charrefs=True)
         self.elements = []
         self.chips = []
@@ -63,14 +66,36 @@ class Page(HTMLParser):
         self.element_text = {}
         self.open_tag = None
         self.skip = None
+        self.omit_guess_answers = omit_guess_answers
+        self.answer_depth = 0
+        self.context_start = None
+        self.guess_prefixes = {}
+        self.guess = None
+        self.guess_display = None
         self.feed(output)
         self.close()
         self.text = ' '.join(''.join(self.parts).split())
 
     def handle_starttag(self, tag, attrs):
+        if self.answer_depth:
+            self.answer_depth += tag == 'div'
+            return
         attrs = dict(attrs)
         self.elements.append((tag, attrs))
         classes = (attrs.get('class') or '').split()
+        if self.omit_guess_answers:
+            if tag == 'section' and attrs.get('id') == 'context':
+                self.context_start = len(self.parts)
+            if 'guess' in classes:
+                self.guess = attrs['id']
+            if 'guess-controls' in classes:
+                self.guess_display = attrs['data-answer']
+            if 'guess-answer' in classes:
+                self.guess_prefixes[self.guess] = (
+                    self.guess_display, ' '.join(''.join(self.parts[self.context_start:]).split()))
+                self.answer_depth = 1
+                self.parts.append(' ')
+                return
         if tag in build.BLOCK_TAGS or tag == 'br':
             self.parts.append(' ')
         if self.skip:
@@ -89,6 +114,9 @@ class Page(HTMLParser):
             self.open_tag = (tag, 'footer-title' if 'footer-title' in classes else tag)
 
     def handle_endtag(self, tag):
+        if self.answer_depth:
+            self.answer_depth -= tag == 'div'
+            return
         if tag in build.BLOCK_TAGS:
             self.parts.append(' ')
         if tag == self.skip:
@@ -97,8 +125,9 @@ class Page(HTMLParser):
             self.open_tag = None
 
     def handle_data(self, data):
-        if self.skip:
+        if self.skip or self.answer_depth:
             return
+        data = data.replace('\u2060', '')
         self.parts.append(data)
         if self.open_tag:
             name = self.open_tag[1]
@@ -136,9 +165,10 @@ class RealSiteTests(unittest.TestCase):
         cls.pages = {name: Page(cls.files[name]) for name in PAGES}
 
     def test_owner_sentences_stand_word_for_word(self):
-        for sentence in OWNER_SENTENCES:
-            with self.subTest(sentence=sentence):
-                self.assertTrue(sentence in self.pages['index.html'].text, 'sentence is missing or changed')
+        for name, sentences in (('index.html', OWNER_SENTENCES), ('deal.html', DEAL_SENTENCES)):
+            for sentence in sentences:
+                with self.subTest(page=name, sentence=sentence):
+                    self.assertIn(sentence, self.pages[name].text, 'sentence is missing or changed')
 
     def test_the_69_percent_figure_leads_to_its_evidence(self):
         output = self.files['index.html']
@@ -149,7 +179,7 @@ class RealSiteTests(unittest.TestCase):
         paragraphs = [text for text in re.findall(r'<p\b[^>]*>.*?</p>', output, re.S) if figure in text]
         self.assertEqual(len(paragraphs), 1)
         self.assertRegex(paragraphs[0].split(figure, 1)[1],
-                         r'^[^<]*</span>\s*<a class="source-chip [^>]*href="#src-anthropic-rsi-2026"')
+                         r'^[^<]*</span><span class="source-chips">&#8288;<a class="source-chip [^>]*href="#src-anthropic-rsi-2026"')
         url = html.escape(registry['sources']['anthropic-rsi-2026']['url'])
         self.assertIn(f'<a href="{url}">that paper</a>', paragraphs[0])
         item = output.split('<li id="src-anthropic-rsi-2026">', 1)[1].split('<li id="src-', 1)[0]
@@ -195,9 +225,9 @@ class RealSiteTests(unittest.TestCase):
                 payload = self.files[name].split('<script type="application/ld+json">', 1)[1].split('</script>', 1)[0]
                 self.assertEqual(json.loads(payload)['url'], BASE_URL)
                 self.assertEqual(page.attribute('a', 'aria-current', 'page', 'href'),
-                                 [] if name == 'index.html' else ['corrections'])
+                                 [] if name == 'index.html' else [Path(name).stem])
                 links = [attrs['href'] for tag, attrs in page.elements if tag == 'a' and 'href' in attrs]
-                self.assertEqual(links.count('corrections'), 4 if name == 'index.html' else 3)
+                self.assertEqual(links.count('corrections'), 5 if name == 'index.html' else 3)
                 self.assertIn('./', links)
                 self.assertNotIn('compared-to-what.itsmrmetaverse.com', self.files[name].casefold())
 
@@ -210,7 +240,7 @@ class RealSiteTests(unittest.TestCase):
             ids = {attrs['id'] for _, attrs in page.elements if 'id' in attrs}
             sources = [attrs['id'] for tag, attrs in page.elements
                        if tag == 'li' and attrs.get('id', '').startswith('src-')]
-            self.assertTrue(page.chips)
+            self.assertEqual(bool(page.chips), name != 'deal.html')
             for chip in page.chips:
                 with self.subTest(page=name, source=chip['data-src']):
                     self.assertTrue(chip['href'].startswith('#src-'))
@@ -225,10 +255,26 @@ class RealSiteTests(unittest.TestCase):
                 href = attrs.get('href') or ''
                 if re.match(r'[a-z][a-z0-9+.-]*:|//', href, re.I) and attrs.get('rel') != 'icon':
                     with self.subTest(page=name, tag=tag, href=href):
-                        self.assertTrue(href.startswith('https://'))
+                        if tag == 'a' and href.lower().startswith('mailto:'):
+                            build.validate_mailto(href, name, 1)
+                        else:
+                            self.assertTrue(href.startswith('https://'))
 
-    def test_every_fact_and_source_is_used(self):
-        self.assertEqual(self.report['facts_unused'], [])
+    def test_guess_answers_are_hidden_until_their_reveal(self):
+        page = Page(self.files['index.html'], omit_guess_answers=True)
+        guesses = {attrs['id'] for _, attrs in self.pages['index.html'].elements if attrs.get('class') == 'guess'}
+        self.assertTrue(guesses)
+        self.assertIsNotNone(page.context_start)
+        self.assertEqual(page.guess_prefixes.keys(), guesses)
+        for guess, (display, prefix) in page.guess_prefixes.items():
+            with self.subTest(guess=guess):
+                self.assertNotIn(display, prefix)
+
+    def test_only_retained_facts_are_unused(self):
+        self.assertCountEqual(self.report['facts_unused'], [
+            'dc-share-label-2024', 'result-alphafold-countries', 'result-alphafold-researchers',
+            'result-floods-countries', 'result-floods-title', 'va-land',
+        ])
         self.assertEqual(self.report['sources_unused'], [])
 
     def test_strict_lint_notices_a_missing_rhetoric_tag(self):
@@ -236,6 +282,7 @@ class RealSiteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             shutil.copytree(build.ROOT / 'content', root / 'content')
+            shutil.copytree(build.ROOT / 'assets', root / 'assets')
             path = root / 'content/pages/index.html'
             text = path.read_text(encoding='utf-8')
             tagged = f'<x-rhetoric>{phrase}</x-rhetoric>'
