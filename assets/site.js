@@ -1,7 +1,10 @@
 (() => {
+  const plainClick = (event) => !event.defaultPrevented && event.button === 0 &&
+    !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+
   document.addEventListener('click', (event) => {
     const link = event.target.closest('a[data-youtube]');
-    if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (!link || !plainClick(event)) return;
     event.preventDefault();
     const frame = document.createElement('iframe');
     frame.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(link.dataset.youtube)}?start=${encodeURIComponent(link.dataset.start)}&autoplay=1`;
@@ -12,13 +15,208 @@
     frame.focus();
   });
 
-  let openedForPrint = [];
+  const makeButton = (text, className = 'button') => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = className;
+    button.textContent = text;
+    return button;
+  };
+  const guessAnswers = document.querySelectorAll('.guess > .guess-controls + .guess-answer');
+  const guessedValues = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 16 });
+  const logValues = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 2 });
+  const answerVisibility = 'onbeforematch' in document.documentElement ? 'until-found' : '';
+
+  const fragmentTarget = (hash) => {
+    try {
+      return document.getElementById(decodeURIComponent(hash.slice(1).split(':~:')[0]));
+    } catch (error) {
+      if (!(error instanceof URIError)) throw error;
+      return null;
+    }
+  };
+  for (const answer of guessAnswers) {
+    const controls = answer.previousElementSibling;
+    const range = controls.querySelector('input');
+    const output = controls.querySelector('output');
+    const result = document.createElement('p');
+    result.className = 'guess-result';
+    result.tabIndex = -1;
+    const again = makeButton('Guess again', 'button button-secondary');
+    const log = controls.dataset.scale === 'log';
+    const min = Number(controls.dataset.min);
+    const max = Number(controls.dataset.max);
+    const start = Number(controls.dataset.start);
+    range.min = log ? Math.log10(min) : min;
+    range.max = log ? Math.log10(max) : max;
+    const resetRange = () => {
+      range.step = log ? 'any' : controls.dataset.step;
+      range.value = log ? Math.log10(start) : start;
+      if (!log && range.valueAsNumber !== start) {
+        range.step = 'any';
+        range.value = start;
+      }
+    };
+    resetRange();
+
+    const showValue = () => {
+      const position = range.valueAsNumber;
+      const value = log ? Math.max(min, Math.min(max, 10 ** position)) : position;
+      const text = log && value >= 1e6 ? `${logValues.format(value / 1e6)} million` :
+        (log ? logValues : guessedValues).format(value);
+      output.value = text + controls.dataset.suffix;
+      range.setAttribute('aria-valuetext', output.value);
+    };
+    const close = () => {
+      controls.hidden = false;
+      answer.setAttribute('hidden', answerVisibility);
+    };
+    const open = () => {
+      answer.hidden = false;
+      controls.hidden = true;
+    };
+    range.addEventListener('input', () => {
+      if (!log && range.step === 'any') range.step = controls.dataset.step;
+      showValue();
+    });
+    controls.querySelector('button').addEventListener('click', () => {
+      const display = controls.dataset.answer;
+      const punctuation = /[.!?]$/.test(display) ? '' : '.';
+      result.textContent = `You guessed ${output.value}. The answer is ${display}${punctuation} `;
+      result.append(again);
+      answer.prepend(result);
+      open();
+      result.focus();
+    });
+    again.addEventListener('click', () => {
+      resetRange();
+      showValue();
+      result.remove();
+      close();
+      range.focus();
+    });
+    answer.addEventListener('beforematch', open);
+    showValue();
+    if (answer.contains(fragmentTarget(location.hash))) open();
+    else close();
+  }
+
+  const revealFragment = (hash) => {
+    const target = fragmentTarget(hash);
+    const answer = target?.closest('.guess > .guess-controls + .guess-answer[hidden]');
+    if (answer) {
+      answer.hidden = false;
+      answer.previousElementSibling.hidden = true;
+      return target;
+    }
+  };
+  window.addEventListener('hashchange', () => revealFragment(location.hash)?.scrollIntoView());
+  document.addEventListener('click', (event) => {
+    const link = event.target.closest('a[href]');
+    if (!link || !plainClick(event) || !link.hash || link.target) return;
+    if (link.origin === location.origin && link.pathname === location.pathname && link.search === location.search) {
+      revealFragment(link.hash);
+    }
+  });
+
+  const panel = document.createElement('div');
+  if (typeof panel.showPopover === 'function') {
+    panel.className = 'source-panel';
+    panel.setAttribute('popover', 'auto');
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'Source evidence');
+    document.body.append(panel);
+    let invoker;
+    const place = () => {
+      if (!invoker || !panel.matches(':popover-open')) return;
+      const chip = invoker.getBoundingClientRect();
+      const width = document.documentElement.clientWidth;
+      const height = document.documentElement.clientHeight;
+      const below = chip.bottom + 8;
+      const above = chip.top - panel.offsetHeight - 8;
+      panel.style.setProperty('--source-left', `${Math.max(8, Math.min(chip.left, width - panel.offsetWidth - 8))}px`);
+      panel.style.setProperty('--source-top', `${Math.max(8, Math.min(below + panel.offsetHeight <= height - 8 ? below : above,
+        height - panel.offsetHeight - 8))}px`);
+    };
+    panel.addEventListener('toggle', () => {
+      if (panel.matches(':popover-open') || !invoker) return;
+      invoker.focus({ preventScroll: true });
+      invoker = null;
+    });
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, { passive: true });
+    document.addEventListener('click', (event) => {
+      const chip = event.target.closest('a.source-chip');
+      if (!chip || !plainClick(event)) return;
+      const source = fragmentTarget(chip.hash);
+      const fact = Array.from(source?.querySelectorAll('.source-facts > li') || [])
+        .find((item) => item.dataset.fact === chip.dataset.fact);
+      const title = source?.querySelector('[data-proof="source-title"]')?.closest('a');
+      if (!fact || !title) return;
+      event.preventDefault();
+      if (invoker === chip && panel.matches(':popover-open')) {
+        panel.hidePopover();
+        return;
+      }
+
+      const heading = document.createElement('p');
+      const titleLink = title.cloneNode(true);
+      const date = source.querySelector('[data-proof="publication-date"]');
+      heading.append(titleLink, ' · ', date.textContent);
+      panel.replaceChildren(heading);
+      for (const proof of ['scope', 'evidence', 'locator', 'note']) {
+        const field = fact.querySelector(`[data-proof="${proof}"]`);
+        if (!field) continue;
+        const paragraph = document.createElement('p');
+        paragraph.textContent = field.textContent;
+        panel.append(paragraph);
+      }
+      const sourceListLink = document.createElement('a');
+      sourceListLink.href = chip.hash;
+      sourceListLink.textContent = 'See it in the source list';
+      sourceListLink.addEventListener('click', (event) => {
+        if (!plainClick(event)) return;
+        invoker = null;
+        panel.hidePopover();
+        source.tabIndex = -1;
+        source.focus({ preventScroll: true });
+      });
+      panel.append(sourceListLink);
+      invoker = chip;
+      if (!panel.matches(':popover-open')) panel.showPopover();
+      panel.scrollTop = 0;
+      place();
+      titleLink.focus({ preventScroll: true });
+    });
+  }
+
+  const dealActions = document.querySelector('.page-deal .deal-actions');
+  if (dealActions) {
+    const printButton = makeButton('Print this sheet');
+    printButton.addEventListener('click', () => window.print());
+    dealActions.prepend(printButton);
+  }
+
+  let printState;
   window.addEventListener('beforeprint', () => {
-    openedForPrint = Array.from(document.querySelectorAll('.sources details:not([open])'));
-    openedForPrint.forEach((detail) => { detail.open = true; });
+    if (printState) return;
+    const details = Array.from(document.querySelectorAll('details'), (detail) =>
+      [detail, detail.open, detail.getAttribute('name')]);
+    const answers = Array.from(guessAnswers, (answer) => [answer, answer.getAttribute('hidden')]);
+    printState = { details, answers };
+    for (const [detail] of details) detail.removeAttribute('name');
+    for (const [detail] of details) detail.open = true;
+    for (const [answer] of answers) answer.hidden = false;
   });
   window.addEventListener('afterprint', () => {
-    openedForPrint.forEach((detail) => { detail.open = false; });
-    openedForPrint = [];
+    if (!printState) return;
+    for (const [detail, open, name] of printState.details) {
+      detail.open = open;
+      if (name !== null) detail.setAttribute('name', name);
+    }
+    for (const [answer, hidden] of printState.answers) {
+      if (hidden !== null) answer.setAttribute('hidden', hidden);
+    }
+    printState = null;
   });
 })();

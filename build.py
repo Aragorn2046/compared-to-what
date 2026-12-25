@@ -18,6 +18,7 @@ import xml.etree.ElementTree as ElementTree
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from decimal import Decimal
+from fractions import Fraction
 from html.parser import HTMLParser
 from stat import S_ISDIR, S_ISLNK, S_ISREG
 from pathlib import Path
@@ -28,11 +29,12 @@ DIST = ROOT / 'dist'
 # Copied byte for byte from the repo root into dist/.
 STATIC_FILES = ('assets', 'robots.txt', 'sitemap.xml', 'llms.txt', '404.html')
 VOID_HTML = frozenset('area base br col embed hr img input link meta param source track wbr'.split())
-VOID_CUSTOM = frozenset('x-fact x-period x-stat x-bar x-ratio x-video x-src x-sources'.split())
+VOID_CUSTOM = frozenset('x-fact x-period x-stat x-bar x-ratio x-video x-src x-sources x-include x-dots'.split())
 HTML_TAGS = frozenset('a article aside b blockquote br caption cite dd details div dl dt em figcaption figure h1 h2 h3 h4 h5 h6 hr i img li ol p section small span strong summary table tbody td tfoot th thead tr ul'.split())
 GLOBAL_ATTRS = frozenset('id class title aria-label aria-hidden role data-src data-fact data-nonclaim'.split())
 HTML_ATTRS = {
     'a': frozenset(('href', 'rel')),
+    'details': frozenset(('name', 'open')),
     'img': frozenset(('src', 'alt', 'width', 'height', 'loading')),
     'th': frozenset(('scope', 'colspan', 'rowspan')),
     'td': frozenset(('colspan', 'rowspan')),
@@ -48,6 +50,9 @@ CUSTOM_ATTRS = {
     'x-src': {'id', 'fact'}, 'x-sources': set(), 'x-changelog': set(),
     'x-change': {'date', 'item', 'item-display', 'before', 'now', 'item-fact'}, 'x-cta': set(),
     'x-section': {'id', 'label', 'title', 'aliases'}, 'x-rhetoric': set(),
+    'x-include': {'name'},
+    'x-dots': {'whole', 'part', 'sub', 'count', 'whole-fact', 'part-fact', 'sub-fact', 'columns'},
+    'x-guess': {'id', 'question', 'hint', 'fact', 'min', 'max', 'start', 'step', 'scale', 'suffix'},
 }
 BLOCK_TAGS = frozenset('article aside blockquote caption dd details div dl dt figcaption figure h1 h2 h3 h4 h5 h6 hr li ol p section summary table tbody td tfoot th thead tr ul'.split())
 KNOWN_CUSTOM = CUSTOM_ATTRS.keys()
@@ -115,6 +120,26 @@ def validate_url(value, path, line, name='URL', external_only=False):
             fail(path, line, f'{name} has an invalid local URL')
     except (ValueError, UnicodeError):
         fail(path, line, f'{name} has an invalid URL or hostname')
+
+
+def validate_mailto(value, path, line):
+    fields = value[8:].split('&') if value[:8].lower() == 'mailto:?' else []
+    pairs = [field.partition('=') for field in fields]
+    if len(pairs) == 2 and {key for key, _, _ in pairs} == {'subject', 'body'}:
+        try:
+            for key, separator, encoded in pairs:
+                if not separator or not re.fullmatch(r'(?:[A-Za-z0-9._~-]|%[0-9a-fA-F]{2})*', encoded):
+                    break
+                decoded = unquote(encoded, errors='strict')
+                if key == 'body':
+                    decoded = decoded.replace('\r', '').replace('\n', '')
+                if any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in decoded):
+                    break
+            else:
+                return
+        except UnicodeError:
+            pass
+    fail(path, line, 'mailto URL needs no recipient and exactly percent-encoded subject and body fields')
 
 
 def require(attrs, name, path, line):
@@ -227,6 +252,23 @@ def note_label(fact):
     return f'Our calculation: {fact["note"]}'
 
 
+def citation_label(source, short=False):
+    name = source.get('short', source['publisher']).strip() if short else source['publisher']
+    year = source['publication_year'] if source['publication_year'] is not None else 'undated'
+    return f'{name} {year}'
+
+
+def dots_area(start, stop, columns):
+    parts = []
+    while start < stop:
+        row, column = divmod(start, columns)
+        height = (stop - start) // columns if not column else 0
+        width, height = (columns, height) if height else (min(columns - column, stop - start), 1)
+        parts.append(f'M{column * 10} {row * 10}h{width * 10}v{height * 10}h-{width * 10}z')
+        start += width * height
+    return ''.join(parts)
+
+
 def chart_quantity(fact):
     value = Decimal(str(fact['value']))
     rounded = Decimal(format(value, '.4g'))
@@ -320,11 +362,40 @@ def check_figure_free(text, path, field):
         fail(path, 1, f'{field} must contain no figures')
 
 
+def share_image_size(root, image):
+    site_path = 'content/site.json'
+    parts = image.split('/') if isinstance(image, str) else []
+    if (len(parts) < 2 or parts[0] != 'assets' or Path(image).suffix.lower() != '.png'
+            or any(part in ('', '.', '..') for part in parts) or '\\' in image):
+        fail(site_path, 1, 'share_image must name a PNG under assets/')
+    path = root
+    try:
+        for part in parts:
+            path /= part
+            mode = path.lstat().st_mode
+            if S_ISLNK(mode):
+                fail(site_path, 1, f'share_image {image!r} cannot use a symlink')
+        if not S_ISREG(mode):
+            fail(site_path, 1, f'share_image {image!r} must be a regular file')
+        with path.open('rb') as file:
+            header = file.read(33)
+    except (OSError, ValueError):
+        fail(site_path, 1, f'share_image {image!r} cannot be read')
+    if len(header) != 33 or header[:16] != b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR':
+        fail(site_path, 1, f'share_image {image!r} has an invalid PNG header')
+    width = int.from_bytes(header[16:20], 'big')
+    height = int.from_bytes(header[20:24], 'big')
+    if (width, height) != (1200, 630):
+        fail(site_path, 1, f'share_image {image!r} must be 1200 x 630')
+    return width, height
+
+
 @dataclass
 class Node:
     tag: str
     attrs: dict[str, str | None]
     line: int
+    path: str
     end: str = ''
     children: list = field(default_factory=list)
 
@@ -333,18 +404,22 @@ class Node:
 class Text:
     value: str
     line: int
+    path: str
     original: bool = True
 
 
 class TemplateParser(HTMLParser):
-    def __init__(self, path):
+    def __init__(self, path, shared=False):
         super().__init__(convert_charrefs=False)
         self.path = path
-        self.root = Node('', {}, 1)
+        self.shared = shared
+        self.root = Node('', {}, 1, path)
         self.stack = [self.root]
 
     def checked_node(self, tag, attrs):
         line = self.getpos()[0]
+        if self.shared and tag == 'x-include':
+            fail(self.path, line, 'nested x-include is not allowed')
         if tag not in HTML_TAGS and tag not in KNOWN_CUSTOM:
             kind = 'custom' if tag.startswith('x-') else 'or unsafe'
             fail(self.path, line, f'unknown {kind} tag <{tag}>')
@@ -356,14 +431,18 @@ class TemplateParser(HTMLParser):
                 fail(self.path, line, f'event attribute {name!r} is not allowed')
             if name not in allowed:
                 fail(self.path, line, f'unknown {tag} attribute {name!r}')
+            if value is None and (tag, name) == ('details', 'open'):
+                value = ''
             if value is None:
                 fail(self.path, line, f'{tag} attribute {name!r} requires a value')
             if name == 'data-nonclaim':
                 fail(self.path, line, f'nonclaim marker {value!r} may only be emitted by the generator')
             check_atom(value, self.path, line, attribute=True)
-            if name in ('href', 'src'):
+            if tag == 'a' and name == 'href' and value.lower().startswith('mailto:'):
+                validate_mailto(value, self.path, line)
+            elif name in ('href', 'src'):
                 validate_url(value, self.path, line, name)
-        return Node(tag, dict(attrs), line)
+        return Node(tag, {name: '' if value is None else value for name, value in attrs}, line, self.path)
 
     def handle_starttag(self, tag, attrs):
         node = self.checked_node(tag, attrs)
@@ -387,13 +466,13 @@ class TemplateParser(HTMLParser):
 
     def handle_data(self, data):
         check_atom(data, self.path, self.getpos()[0], source_newlines=True)
-        self.stack[-1].children.append(Text(data, self.getpos()[0]))
+        self.stack[-1].children.append(Text(data, self.getpos()[0], self.path))
 
     def handle_entityref(self, name):
-        self.stack[-1].children.append(Text(html.unescape(f'&{name};'), self.getpos()[0], False))
+        self.stack[-1].children.append(Text(html.unescape(f'&{name};'), self.getpos()[0], self.path, False))
 
     def handle_charref(self, name):
-        self.stack[-1].children.append(Text(html.unescape(f'&#{name};'), self.getpos()[0], False))
+        self.stack[-1].children.append(Text(html.unescape(f'&#{name};'), self.getpos()[0], self.path, False))
 
     def handle_comment(self, data):
         pass
@@ -414,24 +493,25 @@ class TemplateParser(HTMLParser):
 
 
 class Emitter:
-    def __init__(self):
+    def __init__(self, path):
+        self.path = path
         self.spans = []
         self.length = 0
         self.line_has_content = False
         self.line_bytes = 0
         self.last_char = ''
 
-    def add(self, text, line, original=False):
+    def add(self, text, line, original=False, path=None):
         if not text:
             return
         safe_join = ((self.last_char in (' ', '\t') and text.startswith('<')) or
                      (self.last_char == '>' and text[0] in ' \t\r'))
         if safe_join and self.line_bytes + len(text.split('\n', 1)[0].encode('utf-8')) > SOFT_LINE_BYTES:
-            self._append('\n', line, False)
-        self._append(text, line, original)
+            self._append('\n', line, False, path or self.path)
+        self._append(text, line, original, path or self.path)
 
-    def _append(self, text, line, original):
-        self.spans.append((self.length, line, original, text))
+    def _append(self, text, line, original, path):
+        self.spans.append((self.length, path, line, original, text))
         self.length += len(text)
         _, newline, tail = text.rpartition('\n')
         if newline:
@@ -441,9 +521,9 @@ class Emitter:
         self.line_has_content |= bool(tail.strip(' \t\r'))
         self.last_char = text[-1]
 
-    def boundary(self, line):
+    def boundary(self, line, path=None):
         if self.line_has_content:
-            self.add('\n', line)
+            self.add('\n', line, path=path)
 
     def finish(self):
         return ''.join(span[-1] for span in self.spans)
@@ -451,9 +531,9 @@ class Emitter:
     def origin(self, offset):
         i = bisect.bisect_right(self.spans, offset, key=lambda span: span[0]) - 1
         if i < 0:
-            return 1
-        start, line, original, text = self.spans[i]
-        return line + (text[:offset - start].count('\n') if original else 0)
+            return self.path, 1
+        start, path, line, original, text = self.spans[i]
+        return path, line + (text[:offset - start].count('\n') if original else 0)
 
 
 class Data:
@@ -465,6 +545,7 @@ class Data:
         self.facts = self.read_json('facts.json')
         self.sources = self.read_json('sources.json')
         self.site = self.read_json('site.json')
+        self.share_sizes = {}
         history_file = content / 'correction-history.json'
         self.correction_history = self.read_json('correction-history.json') if history_file.is_file() else {}
         if not isinstance(self.correction_history, dict):
@@ -628,10 +709,20 @@ class Data:
                 if page.get(name) is not None:
                     check_atom(page[name], 'content/site.json', 1, attribute=True)
                     check_figure_free(page[name], 'content/site.json', f'page {name}')
+            for name in ('share_title', 'share_description', 'share_image_alt'):
+                if name in page:
+                    if not isinstance(page[name], str) or not page[name].strip():
+                        fail('content/site.json', 1, f'page {name} must be a non-empty string')
+                    check_atom(page[name], 'content/site.json', 1, attribute=True)
+                    check_figure_free(page[name], 'content/site.json', f'page {name}')
             slug = identifier(page['slug'], 'content/site.json', 1, 'page')
             if slug in slugs:
                 fail('content/site.json', 1, f'duplicate page slug {slug!r}')
             slugs.add(slug)
+            if 'share_image' in page:
+                if 'share_image_alt' not in page:
+                    fail('content/site.json', 1, 'share_image needs share_image_alt')
+                self.share_sizes[slug] = share_image_size(self.root, page['share_image'])
             file = Path(page['file'])
             if file.is_absolute() or len(file.parts) != 1 or file.suffix != '.html':
                 fail('content/site.json', 1, f'invalid page file {page["file"]!r}')
@@ -648,15 +739,18 @@ class PageRenderer:
     def __init__(self, data, path):
         self.data = data
         self.path = path
+        self.page_path = path
         self.facts = OrderedDict()
         self.sources = OrderedDict()
+        self.source_numbers = {}
         self.source_count = 0
+        self.dots_count = 0
         self.quantities = set()
         self.in_quote = False
 
-    def fact(self, key, line):
+    def fact(self, key, line, path=None):
         if key not in self.data.facts:
-            fail(self.path, line, f'unknown fact id {key!r}')
+            fail(path or self.path, line, f'unknown fact id {key!r}')
         fact = self.data.facts[key]
         self.facts.setdefault(key, fact)
         self.source(fact['source'], line)
@@ -669,6 +763,7 @@ class PageRenderer:
             fail(self.path, line, f'unknown source id {key!r}')
         source = self.data.sources[key]
         self.sources.setdefault(key, source)
+        self.source_numbers.setdefault(key, len(self.sources))
         return source
 
     def chip(self, key, line, inline=False, fact_id=None):
@@ -678,14 +773,14 @@ class PageRenderer:
         fact = self.fact(fact_id, line)
         if fact['source'] != key:
             fail(self.path, line, f'fact {fact_id!r} does not belong to source {key!r}')
-        year = source['publication_year'] if source['publication_year'] is not None else 'undated'
         chip_class = 'source-chip source-chip-inline' if inline else 'source-chip'
-        name = source.get('short', source['publisher']).strip() if inline else source['publisher']
-        visible_label = f'{name} {year}'
-        # Uppercasing can expand characters, so size the mobile fallback from the displayed text.
-        chip_size = f' style="--source-chip-length:{len(visible_label.upper()) + 1}"' if inline else ''
-        return (f'<a class="{chip_class}"{chip_size} data-src="{esc_attr(key)}" data-fact="{esc_attr(fact_id)}" data-proof="citation" href="#src-{esc_attr(key)}" '
-                f'aria-describedby="cite-{esc_attr(key)}">'
+        visible_label = citation_label(source)
+        accessible = ''
+        if inline:
+            visible_label = str(self.source_numbers[key])
+            accessible = f' aria-label="{esc_attr(f"Source {visible_label}: {citation_label(source, short=True)}")}"'
+        return (f'<a class="{chip_class}" data-src="{esc_attr(key)}" data-fact="{esc_attr(fact_id)}" data-proof="citation" href="#src-{esc_attr(key)}" '
+                f'aria-describedby="cite-{esc_attr(key)}"{accessible}>'
                 f'{esc(visible_label)}</a>')
 
     def fact_chip(self, fact, line, inline=False):
@@ -702,20 +797,20 @@ class PageRenderer:
         return (f'<{tag} data-src="{esc_attr(fact["source"])}" data-fact="{esc_attr(fact_id)}" '
                 f'data-proof="{esc_attr(proof)}">{esc(text)}</{tag}>')
 
-    def period_text(self, fact_id, period, line):
-        fact = self.fact(fact_id, line)
+    def period_text(self, fact_id, period, line, path=None):
+        fact = self.fact(fact_id, line, path)
         if period not in reference_period_values(fact):
-            fail(self.path, line, f'period {period!r} does not match fact {fact_id!r}')
+            fail(path or self.path, line, f'period {period!r} does not match fact {fact_id!r}')
         return self.fact_text(fact_id, period, 'reference-period')
 
-    def label_text(self, fact_id, label, attrs, line):
+    def label_text(self, fact_id, label, attrs, line, path=None):
         period = attrs.get('label-period')
         if period is None:
             return esc(label)
         if not period or label.count(period) != 1:
-            fail(self.path, line, 'label period must appear exactly once in the label')
+            fail(path or self.path, line, 'label period must appear exactly once in the label')
         before, after = label.split(period)
-        return esc(before) + self.period_text(fact_id, period, line) + esc(after)
+        return esc(before) + self.period_text(fact_id, period, line, path) + esc(after)
 
     def shown_text(self, node):
         """The words a reader sees inside a node, without source chips."""
@@ -724,12 +819,12 @@ class PageRenderer:
             if isinstance(child, Text):
                 parts.append(child.value)
             elif child.tag == 'x-fact':
-                fact = self.fact(require(child.attrs, 'id', self.path, child.line), child.line)
+                fact = self.fact(require(child.attrs, 'id', child.path, child.line), child.line, child.path)
                 parts.append(fact['display'])
             elif child.tag == 'x-period':
-                parts.append(require(child.attrs, 'value', self.path, child.line))
+                parts.append(require(child.attrs, 'value', child.path, child.line))
             elif child.tag.startswith('x-') and child.tag not in ('x-src', 'x-rhetoric'):
-                fail(self.path, child.line, f'<{child.tag}> is not allowed inside x-quote')
+                fail(child.path, child.line, f'<{child.tag}> is not allowed inside x-quote')
             else:
                 space = ' ' if child.tag in BLOCK_TAGS or child.tag == 'br' else ''
                 parts.append(space + self.shown_text(child) + space)
@@ -755,7 +850,103 @@ class PageRenderer:
         for child in node.children:
             self.render(child, out)
 
+    def dots_html(self, node):
+        attrs, line, path = node.attrs, node.line, node.path
+
+        def bounded(key, low, high):
+            value = require(attrs, key, path, line)
+            if not re.fullmatch(r'[0-9]{2,4}', value) or not low <= int(value) <= high:
+                fail(path, line, f'dots {key} must be an integer from {low} to {high}')
+            return int(value)
+
+        count, columns = bounded('count', 10, 1000), bounded('columns', 10, 50)
+        if ('sub' in attrs) != ('sub-fact' in attrs):
+            fail(path, line, 'dots sub and sub-fact must appear together')
+        groups = ('whole', 'part', 'sub') if 'sub' in attrs else ('whole', 'part')
+        values, units = [], set()
+        for group in groups:
+            key = require(attrs, group, path, line)
+            fact = self.fact(key, line)
+            value = number(fact.get('value'), path, line, f'dots {group} value')
+            values.append(Fraction(str(value)))
+            units.add(fact['unit'])
+            self.quantities.add(key)
+        whole, part, *subset = values
+        sub = subset[0] if subset else 0
+        if len(units) != 1:
+            fail(path, line, 'dots facts must use the same unit')
+        if not (0 <= sub <= part <= whole and whole > 0):
+            fail(path, line, 'dots need 0 <= sub <= part <= whole and a positive whole')
+        part_count, sub_count = round(part / whole * count), round(sub / whole * count)
+        self.dots_count += 1
+        prefix = f'dots-{self.dots_count}'
+        tones = ('rest', 'ring' if subset else 'solid', 'solid')
+        legend = []
+        for group, tone, expected in zip(groups, tones, (None, part_count, sub_count)):
+            key = require(attrs, f'{group}-fact', path, line)
+            fact = self.fact(key, line)
+            display = fact['display']
+            if expected is not None:
+                first = next((match[0] for match in NUMBER_TOKEN.finditer(display)
+                              if re.fullmatch(r'(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)', match[0])), None)
+                if first is None or (first.replace(',', '').lstrip('0') or '0') != str(expected):
+                    fail(path, line, f'dots {group}-fact first whole number must be {expected}')
+            legend.append(f'<li><span class="dots-swatch dots-{tone}" aria-hidden="true"></span>'
+                          f'{self.fact_text(key, display)} {self.fact_chip(fact, line)}</li>')
+        patterns, shapes = [], []
+        for tone, start, stop in zip(tones, (part_count, sub_count, 0), (count, part_count, sub_count)):
+            if start == stop:
+                continue
+            pattern = f'{prefix}-{tone}'
+            patterns.append(f'<pattern id="{pattern}" width="10" height="10" patternUnits="userSpaceOnUse">'
+                            f'<circle class="dots-{tone}" cx="5" cy="5" r="3"/></pattern>')
+            shapes.append(f'<path fill="url(#{pattern})" d="{dots_area(start, stop, columns)}"/>')
+        rows = (count + columns - 1) // columns
+        return (f'<figure class="chart dots"><svg viewBox="0 0 {columns * 10} {rows * 10}" role="img" '
+                f'aria-labelledby="{prefix}-legend"><defs>{"".join(patterns)}</defs>{"".join(shapes)}</svg>\n'
+                f'<figcaption id="{prefix}-legend"><ul class="dots-legend" role="list">\n'
+                + '\n'.join(legend) + '\n</ul></figcaption></figure>')
+
+    def guess_html(self, node):
+        attrs, line, path = node.attrs, node.line, node.path
+        guess_id = identifier(require(attrs, 'id', path, line), path, line, 'guess')
+        question, hint = (require(attrs, key, path, line) for key in ('question', 'hint'))
+        fact = self.fact(require(attrs, 'fact', path, line), line)
+        scale = attrs.get('scale', 'linear')
+        if scale not in ('linear', 'log'):
+            fail(path, line, 'guess scale must be linear or log')
+        values = {}
+        for key in ('min', 'max', 'start', *(['step'] if scale == 'linear' else [])):
+            value = require(attrs, key, path, line)
+            if not re.fullmatch(r'[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?', value):
+                fail(path, line, f'guess {key} must be a finite number')
+            values[key] = number(float(value), path, line, f'guess {key}')
+        minimum, maximum, start = (values[key] for key in ('min', 'max', 'start'))
+        if minimum >= maximum or not minimum <= start <= maximum:
+            fail(path, line, 'guess needs min < max and start within the range')
+        if scale == 'linear' and values['step'] <= 0:
+            fail(path, line, 'guess step must be positive')
+        if scale == 'log' and minimum <= 0:
+            fail(path, line, 'log guess min must be positive')
+        config = ''.join(f' data-{key}="{value}"' for key, value in values.items())
+        return (f'<section class="guess" id="{guess_id}" aria-labelledby="{guess_id}-question">\n'
+                f'<h3 id="{guess_id}-question">{esc(question)}</h3>\n'
+                f'<div class="guess-controls" hidden{config} data-scale="{scale}" '
+                f'data-suffix="{esc_attr(attrs.get("suffix", ""))}" data-answer="{esc_attr(fact["display"])}">\n'
+                f'<label for="{guess_id}-range">Your guess</label> <output for="{guess_id}-range"></output>\n'
+                f'<p id="{guess_id}-hint">{esc(hint)}</p>\n'
+                f'<input id="{guess_id}-range" type="range" aria-describedby="{guess_id}-hint">\n'
+                '<button class="button" type="button">Show me</button></div><div class="guess-answer">')
+
     def render(self, node, out):
+        previous = self.path
+        self.path = out.path = node.path
+        try:
+            self.render_node(node, out)
+        finally:
+            self.path = out.path = previous
+
+    def render_node(self, node, out):
         if isinstance(node, Text):
             text = quote_dashes(show_cuts(node.value)) if self.in_quote else node.value
             out.add(esc(text), node.line, original=node.original)
@@ -793,6 +984,10 @@ class PageRenderer:
                 add(f'<span class="inline-fact">{display} {self.fact_chip(fact, line, inline=True)}</span>')
         elif tag == 'x-period':
             add(self.period_text(attr('fact'), attr('value'), line))
+        elif tag == 'x-dots':
+            add(self.dots_html(node))
+        elif tag == 'x-guess':
+            wrap(self.guess_html(node), '</div></section>')
         elif tag == 'x-stat':
             fact = self.fact(attr('fact'), line)
             label = attr('label')
@@ -823,14 +1018,14 @@ class PageRenderer:
                 fail(self.path, line, 'x-bars must contain only one or more x-bar rows')
             values = []
             for row in rows:
-                fact_id = require(row.attrs, 'fact', self.path, row.line)
-                f = self.fact(fact_id, row.line)
+                fact_id = require(row.attrs, 'fact', row.path, row.line)
+                f = self.fact(fact_id, row.line, row.path)
                 self.quantities.add(fact_id)
-                val = number(f.get('value'), self.path, row.line, 'bar value')
+                val = number(f.get('value'), row.path, row.line, 'bar value')
                 if f.get('unit') != unit:
-                    fail(self.path, row.line, 'bar canonical unit must match chart unit')
+                    fail(row.path, row.line, 'bar canonical unit must match chart unit')
                 if val < 0:
-                    fail(self.path, row.line, 'bar values must not be negative')
+                    fail(row.path, row.line, 'bar values must not be negative')
                 values.append(val)
             maximum = max(values)
             caption = attrs.get('caption') or ''
@@ -840,17 +1035,17 @@ class PageRenderer:
                 '<table class="bars-table"><thead><tr><th scope="col">Comparison</th><th scope="col">Value and source</th></tr></thead><tbody>')
             for row, value in zip(rows, values):
                 f = self.fact(row.attrs['fact'], row.line)
-                label = require(row.attrs, 'label', self.path, row.line)
-                label_markup = self.label_text(row.attrs['fact'], label, row.attrs, row.line)
+                label = require(row.attrs, 'label', row.path, row.line)
+                label_markup = self.label_text(row.attrs['fact'], label, row.attrs, row.line, row.path)
                 tone = row.attrs.get('tone') or 'muted'
                 if tone not in ('gold', 'muted'):
-                    fail(self.path, row.line, f'unknown bar tone {tone!r}')
+                    fail(row.path, row.line, f'unknown bar tone {tone!r}')
                 width = value / maximum * 100 if maximum else 0
                 scope = f'<p class="stat-scope">{self.fact_text(row.attrs["fact"], f["scope"], "scope")}</p>'
-                out.boundary(row.line)
+                out.boundary(row.line, row.path)
                 out.add(f'<tr><th scope="row">{label_markup}</th><td><div class="bar-track" aria-hidden="true">'
                         f'<span class="bar-fill bar-{esc_attr(tone)}" style="width:{width:.6f}%"></span></div>'
-                        f'<span class="bar-value">{self.fact_text(row.attrs["fact"], bar_text(f), "bar")}</span> {self.fact_chip(f, row.line)}{scope}</td></tr>', row.line)
+                        f'<span class="bar-value">{self.fact_text(row.attrs["fact"], bar_text(f), "bar")}</span> {self.fact_chip(f, row.line)}{scope}</td></tr>', row.line, path=row.path)
             add('</tbody></table></figure>')
         elif tag == 'x-bar':
             fail(self.path, line, 'x-bar must be inside x-bars')
@@ -944,15 +1139,15 @@ class PageRenderer:
             add(f'<figure class="cycle"><h3>{esc(title)}</h3><div class="cycle-diagram">'
                 f'<ol class="cycle-steps" data-count="{len(steps)}" role="list">')
             for index, step in enumerate(steps, 1):
-                step_title = require(step.attrs, 'title', self.path, step.line)
+                step_title = require(step.attrs, 'title', step.path, step.line)
                 if re.search(r'\d', step_title):
-                    fail(self.path, step.line, 'x-step title must not contain digits')
-                out.boundary(step.line)
+                    fail(step.path, step.line, 'x-step title must not contain digits')
+                out.boundary(step.line, step.path)
                 out.add(f'<li class="cycle-step"><div class="cycle-step-heading">'
                         f'<span class="cycle-number" data-nonclaim="cycle-step" aria-hidden="true">{index}</span>'
-                        f'<h4>{esc(step_title)}</h4></div><div class="cycle-body">', step.line)
+                        f'<h4>{esc(step_title)}</h4></div><div class="cycle-body">', step.line, path=step.path)
                 self.render_children(step, out)
-                out.add('</div><span class="cycle-arrow" aria-hidden="true"></span></li>', step.line)
+                out.add('</div><span class="cycle-arrow" aria-hidden="true"></span></li>', step.line, path=step.path)
             add('</ol><span class="cycle-return" aria-hidden="true"></span></div>'
                 '<p class="cycle-return-note">Then the cycle starts again at step <span class="cycle-return-number" data-nonclaim="cycle-step">one</span>.</p>')
             if attrs.get('caption'):
@@ -965,7 +1160,7 @@ class PageRenderer:
         elif tag == 'x-src':
             source_id = attr('id')
             self.source(source_id, line)
-            add(self.chip(source_id, line, inline=True, fact_id=attr('fact')))
+            add(' ' + self.chip(source_id, line, inline=True, fact_id=attr('fact')))
         elif tag == 'x-sources':
             self.source_count += 1
             if self.source_count > 1:
@@ -977,47 +1172,47 @@ class PageRenderer:
                 fail(self.path, line, 'x-changelog must contain only one or more x-change rows')
             add('<div class="changelog"><table><thead><tr><th>Date</th><th>Item</th><th>Before</th><th>Now</th></tr></thead><tbody>')
             for row in rows:
-                date, item, before = (require(row.attrs, key, self.path, row.line)
+                date, item, before = (require(row.attrs, key, row.path, row.line)
                                       for key in ('date', 'item', 'before'))
                 display_item = row.attrs.get('item-display', item)
                 if display_item != item:
                     british_item = item.replace('data centers', 'data centres').replace('Data centers', 'Data centres').replace('Data-center', 'Data-centre')
                     if display_item != british_item:
-                        fail(self.path, row.line, 'correction item display must preserve the historical item apart from spelling')
+                        fail(row.path, row.line, 'correction item display must preserve the historical item apart from spelling')
                 if row.attrs.get('item-fact'):
-                    item_fact = self.fact(row.attrs['item-fact'], row.line)
+                    item_fact = self.fact(row.attrs['item-fact'], row.line, row.path)
                     if item_fact['display'] != display_item:
-                        fail(self.path, row.line, 'correction item must match its registered fact display')
+                        fail(row.path, row.line, 'correction item must match its registered fact display')
                     item_markup = (self.fact_text(row.attrs['item-fact'], display_item) + ' ' +
                                    self.fact_chip(item_fact, row.line, inline=True))
                 else:
                     item_markup = esc(display_item)
                 has_body = any(not isinstance(child, Text) or child.value.strip() for child in row.children)
                 if has_body == ('now' in row.attrs):
-                    fail(self.path, row.line, 'x-change needs either a now attribute or independently rendered Now content')
+                    fail(row.path, row.line, 'x-change needs either a now attribute or independently rendered Now content')
                 if re.fullmatch(r'\d{4}-\d{2}-\d{2}', date):
                     try:
                         datetime.date.fromisoformat(date)
                     except ValueError:
-                        fail(self.path, row.line, 'invalid correction date')
+                        fail(row.path, row.line, 'invalid correction date')
                     date_markup = f'<span class="correction-date" data-nonclaim="correction-date">{esc(date)}</span>'
                 else:
                     date_markup = esc(date)
-                slug = Path(self.path).stem
+                slug = Path(self.page_path).stem
                 record = {'date': date, 'item': item, 'before': before}
                 history = self.data.correction_history.get(slug, [])
                 if record in history:
                     before_markup = f'<span class="correction-before" data-nonclaim="superseded-claim">{esc(before)}</span>'
                 else:
                     before_markup = esc(before)
-                out.boundary(row.line)
+                out.boundary(row.line, row.path)
                 out.add(f'<tr><td data-label="Date">{date_markup}</td><td data-label="Item">{item_markup}</td>'
-                        f'<td data-label="Before">{before_markup}</td><td data-label="Now">', row.line)
+                        f'<td data-label="Before">{before_markup}</td><td data-label="Now">', row.line, path=row.path)
                 if has_body:
                     self.render_children(row, out)
                 else:
-                    out.add(esc(row.attrs['now']), row.line)
-                out.add('</td></tr>', row.line)
+                    out.add(esc(row.attrs['now']), row.line, path=row.path)
+                out.add('</td></tr>', row.line, path=row.path)
             add('</tbody></table></div>')
         elif tag == 'x-change':
             fail(self.path, line, 'x-change must be inside x-changelog')
@@ -1081,26 +1276,49 @@ class PageRenderer:
         return '\n'.join(result)
 
 
-def render_page(data, page):
-    path = f'content/pages/{page["file"]}'
+def read_template(root, path, shared=False):
     try:
-        text = (data.root / path).read_text(encoding='utf-8')
+        file = root / path
+        if shared and not S_ISREG(file.lstat().st_mode):
+            fail(path, 1, 'expected a regular file')
+        text = file.read_text(encoding='utf-8')
     except (OSError, UnicodeError) as exc:
         fail(path, 1, str(exc))
     if contains_prohibited(text):
         fail(path, 1, 'prohibited name in content')
-    parser = TemplateParser(path)
+    parser = TemplateParser(path, shared)
     parser.feed(text)
     parser.close()
+    return parser.root
+
+
+def expand_includes(root, node):
+    children = []
+    for child in node.children:
+        if isinstance(child, Node) and child.tag == 'x-include':
+            name = identifier(require(child.attrs, 'name', child.path, child.line), child.path, child.line, 'include')
+            children.extend(read_template(root, f'content/shared/{name}.html', shared=True).children)
+        else:
+            if isinstance(child, Node):
+                expand_includes(root, child)
+            children.append(child)
+    node.children = children
+
+
+def render_page(data, page):
+    path = f'content/pages/{page["file"]}'
+    template = read_template(data.root, path)
+    expand_includes(data.root, template)
     renderer = PageRenderer(data, path)
     # The first pass collects references even when the source list appears earlier.
-    first = Emitter()
-    renderer.render_children(parser.root, first)
+    first = Emitter(path)
+    renderer.render_children(template, first)
     if renderer.sources and renderer.source_count != 1:
         fail(path, 1, 'a page with sources must include x-sources')
     renderer.source_count = 0
-    output = Emitter()
-    renderer.render_children(parser.root, output)
+    renderer.dots_count = 0
+    output = Emitter(path)
+    renderer.render_children(template, output)
     return path, renderer, output
 
 
@@ -1109,16 +1327,17 @@ class BodyLint(HTMLParser):
     def __init__(self, path, emitter, data, rendered):
         super().__init__(convert_charrefs=True)
         self.path, self.emitter, self.data, self.rendered = path, emitter, data, rendered
-        self.body_offset = rendered.index(emitter.finish())
+        self.body_offset = rendered.index('<main id="main">') + len('<main id="main">')
         self.starts = [0] + [m.end() for m in re.finditer('\n', rendered)]
         self.root = {'tag': '', 'attrs': {}, 'children': [], 'where': (path, 1)}
         self.stack = [self.root]
+        self.source_numbers = {}
 
     def where(self, position=None):
         line, col = position or self.getpos()
         absolute = self.starts[line - 1] + col
         offset = absolute - self.body_offset
-        return (self.path, self.emitter.origin(offset)) if 0 <= offset < self.emitter.length else ('content/site.json', 1)
+        return self.emitter.origin(offset) if 0 <= offset < self.emitter.length else ('content/site.json', 1)
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
@@ -1133,6 +1352,13 @@ class BodyLint(HTMLParser):
             fail(path, line, f'unknown fact id {attrs["data-fact"]!r}')
         if 'data-src' in attrs and self.data.facts[attrs['data-fact']]['source'] != attrs['data-src']:
             fail(path, line, 'data-src does not match data-fact')
+        if tag == 'a' and 'source-chip' in attrs.get('class', '').split() and attrs.get('data-proof') != 'citation':
+            fail(path, line, 'source chips must be generated from registered facts')
+        parent = self.stack[-1]
+        if tag == 'li' and parent['tag'] == 'ol' and parent['attrs'].get('class') == 'source-list':
+            source_id = attrs.get('id', '').removeprefix('src-')
+            self.source_numbers[source_id] = 1 + sum(
+                isinstance(child, dict) and child['tag'] == 'li' for child in parent['children'])
         node = {'tag': tag, 'attrs': attrs, 'children': [], 'where': (path, line)}
         self.stack[-1]['children'].append(node)
         if tag not in VOID_HTML:
@@ -1190,6 +1416,11 @@ class BodyLint(HTMLParser):
                 fail(path, line, f'invalid nonclaim marker {marker!r}')
             return True
         proof = attrs.get('data-proof')
+        if proof == 'page-address':
+            expected = self.data.site['base_url'].rstrip('/') + '/deal'
+            if tag != 'a' or attrs.get('href') != expected or value != expected:
+                fail(path, line, 'invalid printed page address')
+            return True
         if proof == 'algorithm':
             if tag != 'span' or value != 'Linear scale, starting at zero.':
                 fail(path, line, 'invalid generated chart algorithm')
@@ -1207,8 +1438,6 @@ class BodyLint(HTMLParser):
         fact, source = self.data.facts[fact_id], self.data.sources[source_id]
         year = source['publication_year']
         date = source['date'] if year is not None else 'undated'
-        citation_year = str(year) if year is not None else 'undated'
-        citation_name = source.get('short', source['publisher']).strip() if 'source-chip-inline' in attrs.get('class', '').split() else source['publisher']
         expected = {
             None: [fact['display']], 'display': [fact['display']],
             'scope': [fact['scope']],
@@ -1217,9 +1446,16 @@ class BodyLint(HTMLParser):
             'source-title': [source['title']], 'publication-date': [date],
             'period': [period_label(fact)], 'note': [note_label(fact)] if 'note' in fact else [],
             'reference-period': list(reference_period_values(fact)),
-            'citation': [f'{citation_name} {citation_year}'],
         }
-        if proof == 'ratio':
+        if proof == 'citation':
+            classes = attrs.get('class', '').split()
+            label = citation_label(source)
+            valid = tag == 'a' and attrs.get('href') == '#src-' + source_id and 'source-chip' in classes
+            if 'source-chip-inline' in classes:
+                label = str(self.source_numbers.get(source_id, ''))
+                valid = valid and bool(label) and attrs.get('aria-label') == f'Source {label}: {citation_label(source, short=True)}'
+            valid = valid and value == label
+        elif proof == 'ratio':
             other = attrs.get('data-fact-b')
             if other not in self.data.facts:
                 fail(path, line, 'ratio needs a second registered fact')
@@ -1228,8 +1464,6 @@ class BodyLint(HTMLParser):
             if proof == 'bar' and 'value' in fact:
                 expected['bar'] = [bar_text(fact)]
             valid = proof in expected and value in expected[proof]
-            if proof == 'citation':
-                valid = valid and tag == 'a' and attrs.get('href') == '#src-' + source_id
         if not valid:
             fail(path, line, f'fact {fact_id!r} does not support this exact {proof or "claim"} text')
         return True
@@ -1305,6 +1539,22 @@ def site_shell(data, page, body):
     path = page_path(page['slug'])
     canonical = base + path
     title = f'{page["title"]} | {site["title"]}'
+    description = page.get('description') or site['description']
+    share_image = ''
+    if 'share_image' in page:
+        width, height = data.share_sizes[page['slug']]
+        image = base + quote(page['share_image'])
+        share_image = (f'\n  <meta property="og:image" content="{esc_attr(image)}">\n'
+                       f'  <meta property="og:image:width" content="{width}">\n'
+                       f'  <meta property="og:image:height" content="{height}">\n'
+                       f'  <meta property="og:image:alt" content="{esc_attr(page["share_image_alt"])}">\n'
+                       '  <meta name="twitter:card" content="summary_large_image">')
+    print_logo = print_address = ''
+    if page['slug'] == 'deal':
+        print_logo = ('<img class="print-only sheet-logo" src="assets/brand/wordmark-small-fade-24px.png" '
+                      'width="239" height="30" alt="Aragorn">\n')
+        print_address = (f'<p class="print-only sheet-address"><a data-proof="page-address" href="{esc_attr(canonical)}">'
+                         f'{esc(canonical)}</a></p>\n')
     svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="8" fill="#04060A"/><text x="32" y="46" text-anchor="middle" font-family="sans-serif" font-size="45" fill="#FAD38D">?</text></svg>'
     icon = 'data:image/svg+xml,' + quote(svg, safe='')
     nav_items = site.get('nav', [])
@@ -1345,14 +1595,14 @@ def site_shell(data, page, body):
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{esc(title)}</title>
-  <meta name="description" content="{esc_attr(page.get('description') or site['description'])}">
+  <meta name="description" content="{esc_attr(description)}">
   <link rel="canonical" href="{esc_attr(canonical)}">
   <meta name="theme-color" content="#04060A">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="{esc_attr(site['title'])}">
-  <meta property="og:title" content="{esc_attr(title)}">
-  <meta property="og:description" content="{esc_attr(page.get('description') or site['description'])}">
-  <meta property="og:url" content="{esc_attr(canonical)}">
+  <meta property="og:title" content="{esc_attr(page.get('share_title', title))}">
+  <meta property="og:description" content="{esc_attr(page.get('share_description', description))}">
+  <meta property="og:url" content="{esc_attr(canonical)}">{share_image}
   <link rel="icon" href="{esc_attr(icon)}" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1361,7 +1611,7 @@ def site_shell(data, page, body):
   <script type="application/ld+json">{json_ld}</script>
   <script src="assets/site.js" defer></script>
 </head>
-<body>
+<body class="page-{esc_attr(page['slug'])}">
 <a class="skip-link" href="#main">Skip to content</a>
 <header class="site-header"><div class="header-main container-wide">
   <a class="brand" href="./"><picture>
@@ -1372,8 +1622,8 @@ def site_shell(data, page, body):
   </picture></a>
   <a class="booking" href="{esc_attr(site['booking_url'])}">Book a keynote</a>
 </div><nav class="site-nav" aria-label="Main navigation">{nav_markup}</nav></header>
-<main id="main">{body}</main>
-<footer class="site-footer"><div class="container-wide footer-grid"><div><p class="footer-title">{esc(site['title'])}</p><p>By Aragorn Meulendijks, Future Historian</p></div>{footer_markup}</div>
+{print_logo}<main id="main">{body}</main>
+{print_address}<footer class="site-footer"><div class="container-wide footer-grid"><div><p class="footer-title">{esc(site['title'])}</p><p>By Aragorn Meulendijks, Future Historian</p></div>{footer_markup}</div>
 <div class="container-wide footer-meta"><p>{esc(site['disclaimer'])}</p><p><a href="corrections">Read the corrections record.</a></p></div></footer>
 </body>
 </html>
@@ -1397,7 +1647,7 @@ def build(root=ROOT, output_dir=None, strict=False):
         rendered = site_shell(data, page, emitter.finish())
         lint = BodyLint(path, emitter, data, rendered)
         lint.finish()
-        check_line_lengths(rendered, 'content/site.json', path, emitter)
+        check_line_lengths(rendered, 'content/site.json', emitter)
         filename = page_filename(page['slug'])
         files[filename], origins[filename] = rendered, lint.where
         all_facts.update(renderer.facts)
@@ -1406,7 +1656,7 @@ def build(root=ROOT, output_dir=None, strict=False):
     for key, fact in data.facts.items():
         if 'value' in fact and key not in quantities:
             fail('content/facts.json', data.key_line('facts.json', key),
-                 f'fact {key!r} may have a value and unit only for a bar or ratio')
+                 f'fact {key!r} may have a value and unit only for a bar or ratio or a dots figure')
     copy_static_files(root, stage)
     for filename, contents in files.items():
         if (stage / filename).exists():
@@ -1418,8 +1668,8 @@ def build(root=ROOT, output_dir=None, strict=False):
                    'sources_unused': sorted(set(data.sources) - all_sources)}
 
 
-def check_line_lengths(contents, default_path, body_path=None, emitter=None):
-    body_offset = contents.index(emitter.finish()) if emitter is not None else -1
+def check_line_lengths(contents, default_path, emitter=None):
+    body_offset = contents.index('<main id="main">') + len('<main id="main">') if emitter is not None else -1
     body_end = body_offset + emitter.length if emitter is not None else -1
     offset = 0
     for line in contents.split('\n'):
@@ -1430,7 +1680,7 @@ def check_line_lengths(contents, default_path, body_path=None, emitter=None):
         if oversized:
             if emitter is not None and offset < body_end and offset + len(line) > body_offset:
                 origin = max(offset, body_offset) - body_offset
-                fail(body_path, emitter.origin(origin), f'generated line exceeds {MAX_LINE_BYTES} bytes')
+                fail(*emitter.origin(origin), f'generated line exceeds {MAX_LINE_BYTES} bytes')
             fail(default_path, 1, f'generated line exceeds {MAX_LINE_BYTES} bytes')
         offset += len(line) + 1
 
@@ -1473,7 +1723,8 @@ class PublishedHTML(HTMLParser):
             self.hidden.add(tag)
         if tag == 'script':
             self.plain_script = not attrs
-        rel = (dict(attrs).get('rel') or '').strip().casefold() if tag == 'link' else ''
+        attributes = dict(attrs)
+        rel = (attributes.get('rel') or '').strip().casefold() if tag == 'link' else ''
         for name, value in attrs:
             value = value or ''
             if contains_prohibited(value):
@@ -1486,6 +1737,8 @@ class PublishedHTML(HTMLParser):
             if name in ('href', 'src', 'poster'):
                 kind = (f'link {rel}' if tag == 'link' else tag) if name == 'href' else None
                 self.links.append((value, self.getpos(), kind))
+            elif name == 'content' and tag == 'meta' and attributes.get('property') == 'og:image':
+                self.links.append((value, self.getpos(), 'og:image'))
             elif name == 'srcset':
                 self.links.extend((url, self.getpos(), None) for url in srcset_links(value))
             elif name == 'style':
@@ -1546,6 +1799,9 @@ def check_references(stage, base_url, origins):
         except ValueError:
             fail(path, line, f'invalid staged reference {url!r}')
         if link.scheme == 'data' and kind == 'link icon' and link.path.casefold().startswith('image/'):
+            continue
+        if link.scheme == 'mailto' and kind == 'a':
+            validate_mailto(url, path, line)
             continue
         if link.scheme and link.scheme not in ('http', 'https'):
             fail(path, line, f'invalid staged reference {url!r}')

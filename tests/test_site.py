@@ -208,11 +208,16 @@ class RealSiteTests(unittest.TestCase):
     def test_source_chips_point_to_a_source_on_the_same_page(self):
         for name, page in self.pages.items():
             ids = {attrs['id'] for _, attrs in page.elements if 'id' in attrs}
+            sources = [attrs['id'] for tag, attrs in page.elements
+                       if tag == 'li' and attrs.get('id', '').startswith('src-')]
             self.assertTrue(page.chips)
             for chip in page.chips:
                 with self.subTest(page=name, source=chip['data-src']):
                     self.assertTrue(chip['href'].startswith('#src-'))
                     self.assertIn(chip['href'][1:], ids)
+                    if 'source-chip-inline' in chip['class'].split():
+                        number = sources.index(chip['href'][1:]) + 1
+                        self.assertTrue(chip['aria-label'].startswith(f'Source {number}: '))
 
     def test_external_links_use_https(self):
         for name, page in self.pages.items():
