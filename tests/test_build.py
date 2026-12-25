@@ -136,8 +136,16 @@ class MarkupSafetyTests(SiteFixture):
         self.assert_page_error('<details open name="door" name="other"></details>', 'duplicate attribute')
         self.assert_page_error('<p open>Open</p>', 'unknown p attribute')
 
+    def test_door_note_is_a_span(self):
+        self.page = ('<details class="door"><summary><h3>Door</h3>'
+                     '<span class="door-note">Preview</span></summary></details>')
+        self.assertIn(('span', {'class': 'door-note'}), MarkupCollector(self.output()).elements)
+        self.assert_page_error(self.page.replace('<span', '<p').replace('</span>', '</p>'),
+                               'door-note must be a span')
+
     def test_recipientless_mailto_accepts_only_encoded_subject_and_body(self):
-        permitted = 'mailto:?subject=The%20deal&body=Agreed%0D%0AThanks%20%26%20best'
+        permitted = ('mailto:?subject=The%20deal&body=Agreed%0D%0AThanks%20%26%20best%3A'
+                     '%20https%3A%2F%2Fexample.org%2Fdeal')
         self.page = f'<p><a href="{html.escape(permitted)}">Share</a></p>'
         self.assertIn(('a', {'href': permitted}), MarkupCollector(self.output()).elements)
         for href in ('mailto:me@example.org?subject=Share&body=Text', 'mailto:?subject=Share',
@@ -147,6 +155,17 @@ class MarkupSafetyTests(SiteFixture):
             with self.subTest(href=href):
                 self.assert_page_error(f'<a href="{html.escape(href)}">Share</a>', 'mailto URL')
         self.assert_page_error('<img src="mailto:?subject=Share&amp;body=Text" alt="">', 'https URL')
+
+    def test_mailto_checks_decoded_share_text(self):
+        for field in ('subject', 'body'):
+            for value, error in (('%32%35%20units', f'mailto {field} must contain no figures'),
+                                 ('%54wo%20units', f'mailto {field} must contain no figures'),
+                                 (''.join(f'%{ord(char):02x}' for char in build.FORBIDDEN), 'prohibited name')):
+                with self.subTest(field=field, error=error):
+                    fields = {'subject': 'Share', 'body': 'Text', field: value}
+                    href = f'mailto:?subject={fields["subject"]}&body={fields["body"]}'
+                    with self.assertRaisesRegex(build.BuildError, error):
+                        build.validate_mailto(href, 'page.html', 2)
 
     def test_html_escaping(self):
         self.facts['first'].update(display='100 < 200 & "quoted"', scope='<Scope & group>',
@@ -336,7 +355,7 @@ class MarkupSafetyTests(SiteFixture):
 
 class BuildingBlockTests(SiteFixture):
     dots = ('<x-dots whole="first" part="third" sub="second" count="100" columns="10" '
-            'whole-fact="first" part-fact="third" sub-fact="second"/>')
+            'whole-label="samples" part-label="with results" sub-label="with a full result"/>')
     guess = ('<x-guess id="estimate" question="How much?" hint="Think about the scale." '
              'fact="second" min="0" max="50" start="15" step="0.5" scale="linear" suffix=" litres">'
              '<p id="answer">The answer is <x-fact id="second"/>.</p></x-guess>')
@@ -366,6 +385,24 @@ class BuildingBlockTests(SiteFixture):
                 self.write(path, '\n' + fragment)
                 self.assert_error(message, path + ':2:')
 
+    def test_include_rejects_a_symlinked_shared_directory(self):
+        self.write('fragments/deal.html', '<p>Shared.</p>')
+        path = 'content/shared/deal.html'
+        (self.root / path).parent.symlink_to(self.root / 'fragments', target_is_directory=True)
+        with self.assertRaisesRegex(build.BuildError, f'{path}:1: shared directory must not be a symlink'):
+            build.read_template(self.root, path, shared=True)
+
+    def test_include_does_not_follow_content_outside_the_root(self):
+        with tempfile.TemporaryDirectory() as external:
+            target = Path(external) / 'shared'
+            target.mkdir()
+            (target / 'deal.html').write_text('<p>Shared.</p>', encoding='utf-8')
+            root = self.root / 'nested'
+            root.mkdir()
+            (root / 'content').symlink_to(external, target_is_directory=True)
+            with self.assertRaisesRegex(build.BuildError, 'inside content/shared under the build root'):
+                build.read_template(root, 'content/shared/deal.html', shared=True)
+
     def set_dot_values(self):
         for fact, value in (('first', 100), ('third', 50), ('second', 4)):
             self.facts[fact].update(value=value, unit='units')
@@ -384,25 +421,29 @@ class BuildingBlockTests(SiteFixture):
                       markup.elements)
         self.assertEqual(sum(tag == 'circle' for tag, _ in markup.elements), 6)
         self.assertTrue(all('source-chip-inline' in attrs['class'].split() for attrs, _ in markup.chips))
-        self.assertEqual([text for _, text in markup.chips], ['1', '1', '2', '1'] * 2)
+        self.assertEqual([(attrs['data-fact'], text.strip()) for attrs, text in markup.chips],
+                         [('first', '[1]'), ('third', '[1]'), ('second', '[2]'), ('first', '[1]')] * 2)
+        self.page = self.dots.replace('count="100"', 'count="1000"') + SOURCES
+        markup = MarkupCollector(self.output())
+        for legend in ('1,000 samples [1]', '500 with results [1]', '40 with a full result [2] [1]'):
+            self.assertIn(legend, markup.text.replace('\u2060', '').replace('\n', ''))
         self.page = self.dots.replace('count="100"', 'count="101"') + SOURCES
         self.assertIn('viewBox="0 0 100 110"', self.output())
 
         self.facts['second'].pop('value')
         self.facts['second'].pop('unit')
-        self.page = self.dots.replace(' sub="second"', '').replace(' sub-fact="second"', '') + SOURCES
+        self.page = self.dots.replace(' sub="second"', '').replace(' sub-label="with a full result"', '') + SOURCES
         output = self.output()
         self.assertIn('url(#dots-1-solid)', output)
         self.assertNotIn('url(#dots-1-ring)', output)
 
-    def test_dots_validate_bounds_units_and_legend_counts(self):
+    def test_dots_validate_bounds_units_and_labels(self):
         self.set_dot_values()
-        self.facts['legend'] = {**self.facts['third'], 'display': '40 dots'}
-        del self.facts['legend']['value'], self.facts['legend']['unit']
         for old, new, error in (('count="100"', 'count="1001"', 'dots count'),
                                 ('columns="10"', 'columns="9"', 'dots columns'),
-                                ('sub-fact="second"', '', 'must appear together'),
-                                ('part-fact="third"', 'part-fact="legend"', 'first whole number must be 50')):
+                                ('sub-label="with a full result"', '', 'must appear together'),
+                                ('samples', '100 samples', 'whole-label must contain no figures'),
+                                ('with results', 'fifty results', 'part-label must contain no figures')):
             with self.subTest(attribute=old):
                 self.assert_page_error(self.dots.replace(old, new), error)
         self.assert_page_error(self.dots.replace('part="third" sub="second"', 'part="second" sub="third"'),
@@ -438,12 +479,34 @@ class BuildingBlockTests(SiteFixture):
         for old, new, error in (('min="0"', 'min="50"', 'min < max'),
                                 ('start="15"', 'start="51"', 'start within the range'),
                                 ('start="15"', 'start="NaN"', 'finite number'),
+                                ('start="15"', 'start="15.1"', 'start must lie on the step grid'),
                                 ('step="0.5"', 'step="0"', 'step must be positive'),
                                 ('scale="linear"', 'scale="log"', 'log guess min must be positive'),
                                 ('scale="linear"', 'scale="other"', 'scale must be'),
                                 ('fact="second"', 'fact="missing"', 'unknown fact')):
             with self.subTest(attribute=old):
                 self.assert_page_error(self.guess.replace(old, new, 1), error)
+
+    def test_decimal_guess_step_is_measured_from_min(self):
+        self.page = (self.guess.replace('min="0"', 'min="0.1"').replace('start="15"', 'start="0.3"')
+                     .replace('step="0.5"', 'step="0.2"')) + SOURCES
+        self.assertIn('data-start="0.3"', self.output())
+
+    def test_guess_body_must_show_the_answer_fact(self):
+        for body in ('The answer is unavailable', '<x-fact id="first"/>', '<x-period fact="second" value="2019"/>'):
+            with self.subTest(body=body):
+                self.assert_page_error(self.guess.replace('<x-fact id="second"/>', body),
+                                       'guess body must show its answer fact')
+        for body in ('<span data-src="two" data-fact="second">4 units</span>',
+                     '<x-stat fact="second" label="Actual amount"/>'):
+            with self.subTest(body=body):
+                self.page = self.guess.replace('<p id="answer">The answer is <x-fact id="second"/>.</p>', body) + SOURCES
+                self.output()
+        self.facts['first'].update(value=100, unit='units')
+        self.facts['second'].update(value=4, unit='units')
+        self.page = self.guess.replace('<p id="answer">The answer is <x-fact id="second"/>.</p>',
+                                       '<x-ratio a="second" b="first"/>') + SOURCES
+        self.output()
 
     def test_deal_sheet_has_print_brand_and_canonical_address(self):
         self.site['pages'].append({'slug': 'deal', 'file': 'deal.html', 'title': 'The deal', 'nav_label': 'Deal'})
@@ -455,7 +518,8 @@ class BuildingBlockTests(SiteFixture):
                    '<div class="print-only sheet-sign"><p>Name</p><p>Date</p></div>')
         output = self.build()[0]['deal.html']
         self.assertIn('<body class="page-deal">', output)
-        self.assertIn('class="print-only sheet-logo"', output)
+        self.assertIn(('img', {'class': 'print-only sheet-logo', 'src': 'assets/brand/wordmark-v31-fade-name-800.png',
+                               'width': '800', 'height': '99', 'alt': 'Aragorn'}), MarkupCollector(output).elements)
         self.assertIn('>https://example.org/deal</a>', output)
         self.assertNotIn('Print this sheet', output)
         css = (build.ROOT / 'assets/site.css').read_text(encoding='utf-8')
@@ -523,9 +587,13 @@ class ClaimTests(SiteFixture):
                      '<x-src id="two" fact="second"/>.</p>'
                      '<x-result title="Result" stage="research" source="one" fact="first">'
                      '<p>Details.</p></x-result>')
-        markup = MarkupCollector(self.output())
-        self.assertEqual([text for _, text in markup.chips],
-                         ['1', '2', 'Publisher One 2024'])
+        output = self.output()
+        markup = MarkupCollector(output)
+        self.assertEqual([text.strip() for _, text in markup.chips],
+                         ['[1]', '[2]', 'Publisher One 2024'])
+        self.assertIn('<span class="source-chip-bracket" aria-hidden="true"> [</span>1'
+                      '<span class="source-chip-bracket" aria-hidden="true">]</span>', output)
+        self.assertIn('100 units [1]', markup.text.replace('\u2060', ''))
         self.assertEqual([attrs.get('aria-label') for attrs, _ in markup.chips],
                          ['Source 1: Research 2024', 'Source 2: Publisher Two 2023', None])
         self.assertTrue(all('style' not in attrs for attrs, _ in markup.chips))
@@ -541,7 +609,7 @@ class ClaimTests(SiteFixture):
         self.page = '<h1>Example</h1>\n<p><x-fact id="first"/></p>' + SOURCES
 
         def wrong_number(renderer, *args, **kwargs):
-            return original(renderer, *args, **kwargs).replace('>1</a>', '>2</a>')
+            return original(renderer, *args, **kwargs).replace('</span>1<span', '</span>2<span')
 
         with mock.patch.object(build.PageRenderer, 'chip', wrong_number):
             self.assert_error('does not support this exact citation text', 'content/pages/index.html:2:')

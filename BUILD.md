@@ -8,7 +8,7 @@ python3 build.py --lint --strict
 python3 build.py --strict
 ```
 
-Lint and build check a freshly staged site. Link to the home page at `/` and use the slug without `.html` for other pages. For example, `/corrections` serves `corrections.html`. Links to local `.html` pages, `/index` and `http` addresses of the site fail because they redirect. The same check covers addresses in published `.txt` and `.xml` files. No published file may contain the old address. A directory URL ending in `/` resolves to `index.html`. Each local HTML or CSS reference must resolve, including share images. Each fragment must match a unique ID. Use root-relative or absolute references in `404.html`. References may be relative, `http`, or `https`. Only `<link rel="icon">` can use `data:image/`. An anchor can use `mailto:?subject=The%20deal&amp;body=Read%20the%20deal` with both fields percent-encoded and an empty recipient.
+Lint and build check a freshly staged site. Link to the home page at `/` and use the slug without `.html` for other pages. For example, `/corrections` serves `corrections.html`. Links to local `.html` pages, `/index` and `http` addresses of the site fail because they redirect. The same check covers addresses in published `.txt` and `.xml` files. No published file may contain the old address. A directory URL ending in `/` resolves to `index.html`. Each local HTML or CSS reference must resolve, including share images. Each fragment must match a unique ID. Use root-relative or absolute references in `404.html`. References may be relative, `http`, or `https`. Only `<link rel="icon">` can use `data:image/`. An anchor can use `mailto:?subject=The%20deal&amp;body=Read%20the%20deal` with both fields percent-encoded and an empty recipient. The decoded subject and body follow the same checks as share titles.
 
 Use regular files for content and published assets. Lint discards its staging folder. Once staging passes, the build moves `dist/` to `dist.previous/`, then moves the staged site to `dist/`. If the swap fails, the build restores the old site. After a successful swap, it deletes `dist.previous/`. Only one build can run at a time, and a second one stops without changes. A later build restores `dist.previous/` if an interruption left it without `dist/`.
 
@@ -40,9 +40,9 @@ Set `share_title` and `share_description` on a page to customise its link previe
 | `x-fact` / `x-period` | Show a registered fact by `id`, or its reference period with `fact` and `value`. |
 | `x-stat` | Fact tile with a `label` and optional `note`. Use `label-fact`, `label-period` or `note-fact` for sourced figures. |
 | `x-bars` / `x-bar` | Linear chart with `title`, `unit` and optional `caption`. Each row has a `fact`, `label` and optional `label-period` and `tone` (`gold` or `muted`). |
-| `x-dots` | Dot chart with quantitative `whole`, `part` and optional `sub` facts in the same unit. Set `count` to 10–1000 and `columns` to 10–50. The `whole-fact`, `part-fact` and optional `sub-fact` supply legend text. The first whole number in each part or sub label must be its rounded dot count. |
-| `x-guess` | Guess with `id`, `question`, `hint`, answer `fact`, `min`, `max`, `start` and optional `suffix` and `suffix-one`. Use `suffix-one` when the displayed guess is 1. Use `scale="linear"` with a positive `step`, or `scale="log"` with a positive minimum. The body holds the answer. |
-| `x-include` | Insert a regular file from `content/shared/`. Use its filename without `.html` as `name`. Shared fragments cannot include another fragment. |
+| `x-dots` | Dot chart with quantitative `whole`, `part` and optional `sub` facts in the same unit. Set `count` to 10–1000 and `columns` to 10–50. Supply `whole-label`, `part-label` and, with `sub`, `sub-label` in plain text without figures or number words. The build adds each dot count and its value fact's source chips. |
+| `x-guess` | Guess with `id`, `question`, `hint`, answer `fact`, `min`, `max`, `start` and optional `suffix` and `suffix-one`. Use `suffix-one` when the displayed guess is 1. Use `scale="linear"` with a positive `step` and a `start` on the step grid from `min`, or `scale="log"` with a positive minimum. Show the answer fact in the body with `x-fact`, `x-stat`, `x-ratio` or a `data-fact` span. |
+| `x-include` | Insert a regular file whose real path is inside `content/shared/` under the build root. The shared directory must be a regular directory. Use the filename without `.html` as `name`. Shared fragments cannot include another fragment. |
 | `x-ratio` | Divide fact `a` by fact `b`. Use optional `text` and `capitalise`. |
 | `x-quote` | Supply `cite`, `date`, `source`, `fact` and `date-fact`. Include the entire registered passage. The fact sets the label and cuts appear as `[...]`. A dash or minus sign directly before a number stops the build. |
 | `x-video` | YouTube poster with `youtube`, `start` in seconds, `title` and a fact for a sourced title. |
@@ -64,15 +64,15 @@ Use the same `name` on each door in a group. Add `open` to one door to start it 
 ```html
 <div class="doors">
   <details class="door" name="door">
-    <summary><h3>Power</h3><p class="door-note">Where it comes from</p></summary>
+    <summary><h3>Power</h3><span class="door-note">Where it comes from</span></summary>
     <div class="door-body"><p class="door-label">The record</p><p>Explain the evidence here.</p></div>
   </details>
   <details class="door" name="door">
-    <summary><h3>Water</h3><p class="door-note">How it is used</p></summary>
+    <summary><h3>Water</h3><span class="door-note">How it is used</span></summary>
     <div class="door-body"><p>Explain the evidence here.</p></div>
   </details>
   <details class="door" name="door">
-    <summary><h3>Results</h3><p class="door-note">What we get</p></summary>
+    <summary><h3>Results</h3><span class="door-note">What we get</span></summary>
     <div class="door-body"><p>Explain the evidence here.</p></div>
   </details>
 </div>
@@ -80,7 +80,7 @@ Use the same `name` on each door in a group. Add `open` to one door to start it 
 
 ### Guess and dots
 
-Replace the fact IDs with registered IDs. Keep `<x-sources/>` on every page that uses them. Omit both `sub` and `sub-fact` for a chart with a single part.
+Replace the fact IDs with registered IDs. Keep `<x-sources/>` on every page that uses them. Omit both `sub` and `sub-label` for a chart with a single part.
 
 ```html
 <x-guess id="water-guess" question="How much water?" hint="Think about annual use."
@@ -89,7 +89,7 @@ Replace the fact IDs with registered IDs. Keep `<x-sources/>` on every page that
 </x-guess>
 
 <x-dots whole="F1" part="F2" sub="F3" count="1000" columns="40"
-  whole-fact="L1" part-fact="L2" sub-fact="L3"/>
+  whole-label="samples" part-label="with results" sub-label="with a full result"/>
 ```
 
 ### Deal sheet

@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import build
 
@@ -32,7 +33,6 @@ OWNER_SENTENCES = (
 ) + DEAL_SENTENCES
 
 SETTLED_FACTS = (
-    'Bitcoin mining, mid-2024',
     'behind industrial motors, air conditioning and electric vehicles',
     'By the end of 2025, 2,350 disaster-related deaths were officially recognised in Fukushima prefecture, including deaths linked to evacuation and displacement.',
     '64 gigatonnes of CO2-equivalent greenhouse gas emissions',
@@ -57,8 +57,8 @@ OLD_BOOKMARKS = ('changelog', 'criticisms', 'datacenters', 'denominator', 'featu
 
 
 class Page(HTMLParser):
-    """Collect elements and visible text, with source chips left out of the text."""
-    def __init__(self, output, omit_guess_answers=False):
+    """Collect elements and visible text."""
+    def __init__(self, output, track_guesses=False, omit_source_chips=True):
         super().__init__(convert_charrefs=True)
         self.elements = []
         self.chips = []
@@ -66,9 +66,8 @@ class Page(HTMLParser):
         self.element_text = {}
         self.open_tag = None
         self.skip = None
-        self.omit_guess_answers = omit_guess_answers
-        self.answer_depth = 0
-        self.context_start = None
+        self.track_guesses = track_guesses
+        self.omit_source_chips = omit_source_chips
         self.guess_prefixes = {}
         self.guess = None
         self.guess_display = None
@@ -77,31 +76,25 @@ class Page(HTMLParser):
         self.text = ' '.join(''.join(self.parts).split())
 
     def handle_starttag(self, tag, attrs):
-        if self.answer_depth:
-            self.answer_depth += tag == 'div'
-            return
         attrs = dict(attrs)
         self.elements.append((tag, attrs))
         classes = (attrs.get('class') or '').split()
-        if self.omit_guess_answers:
-            if tag == 'section' and attrs.get('id') == 'context':
-                self.context_start = len(self.parts)
+        if self.track_guesses:
             if 'guess' in classes:
                 self.guess = attrs['id']
             if 'guess-controls' in classes:
                 self.guess_display = attrs['data-answer']
             if 'guess-answer' in classes:
                 self.guess_prefixes[self.guess] = (
-                    self.guess_display, ' '.join(''.join(self.parts[self.context_start:]).split()))
-                self.answer_depth = 1
-                self.parts.append(' ')
-                return
+                    ' '.join(self.guess_display.split()), ' '.join(''.join(self.parts).split()))
         if tag in build.BLOCK_TAGS or tag == 'br':
             self.parts.append(' ')
         if self.skip:
             return
         if tag == 'a' and 'source-chip' in classes:
             self.chips.append(attrs)
+            if not self.omit_source_chips:
+                return
             # The space before a chip belongs to the chip.
             while self.parts and not self.parts[-1].strip():
                 self.parts.pop()
@@ -114,9 +107,6 @@ class Page(HTMLParser):
             self.open_tag = (tag, 'footer-title' if 'footer-title' in classes else tag)
 
     def handle_endtag(self, tag):
-        if self.answer_depth:
-            self.answer_depth -= tag == 'div'
-            return
         if tag in build.BLOCK_TAGS:
             self.parts.append(' ')
         if tag == self.skip:
@@ -125,7 +115,7 @@ class Page(HTMLParser):
             self.open_tag = None
 
     def handle_data(self, data):
-        if self.skip or self.answer_depth:
+        if self.skip:
             return
         data = data.replace('\u2060', '')
         self.parts.append(data)
@@ -171,6 +161,8 @@ class RealSiteTests(unittest.TestCase):
     def setUpClass(cls):
         with tempfile.TemporaryDirectory() as output, contextlib.redirect_stderr(io.StringIO()):
             cls.files, cls.report = build.build(build.ROOT, output, strict=True)
+            cls.built_pages = {path.relative_to(output).as_posix(): path.read_text(encoding='utf-8')
+                               for path in Path(output).rglob('*.html')}
         cls.pages = {name: Page(cls.files[name]) for name in PAGES}
 
     def test_owner_sentences_stand_word_for_word(self):
@@ -201,6 +193,7 @@ class RealSiteTests(unittest.TestCase):
                 self.assertIn(name, ids)
 
     def test_settled_facts_are_present(self):
+        self.assertRegex(self.pages['index.html'].text, r'Bitcoin mining, mid[ -]2024\b')
         for text in SETTLED_FACTS:
             with self.subTest(text=text):
                 self.assertTrue(text in self.pages['index.html'].text, 'text is missing or changed')
@@ -269,22 +262,33 @@ class RealSiteTests(unittest.TestCase):
                         else:
                             self.assertTrue(href.startswith('https://'))
 
-    def test_guess_answers_are_hidden_until_their_reveal(self):
-        page = Page(self.files['index.html'], omit_guess_answers=True)
+    def test_guess_answer_text_does_not_precede_its_reveal(self):
+        page = Page(self.files['index.html'], track_guesses=True)
         guesses = {attrs['id'] for _, attrs in self.pages['index.html'].elements if attrs.get('class') == 'guess'}
         self.assertTrue(guesses)
-        self.assertIsNotNone(page.context_start)
         self.assertEqual(page.guess_prefixes.keys(), guesses)
         for guess, (display, prefix) in page.guess_prefixes.items():
             with self.subTest(guess=guess):
-                self.assertNotIn(display, prefix)
+                self.assertNotIn(re.sub(r'^about ', '', display, flags=re.I), prefix)
 
-    def test_only_retained_facts_are_unused(self):
-        self.assertCountEqual(self.report['facts_unused'], [
-            'dc-share-label-2024', 'result-alphafold-countries', 'result-alphafold-researchers',
-            'result-floods-countries', 'result-floods-title', 'va-land',
-        ])
+    def test_all_facts_and_sources_are_used(self):
+        self.assertEqual(self.report['facts_unused'], [])
         self.assertEqual(self.report['sources_unused'], [])
+
+    def test_visible_text_has_no_internal_ids_or_pronoun_label(self):
+        internal = re.compile(r'(?<![\w-])(?!(?:mid-2026|mid-2027)(?![\w-]))'
+                              r'[a-z]+(?:-[a-z]+)*-20[0-9]{2}(?![\w-])|(?i:\bpronoun\b)')
+        for name, output in self.built_pages.items():
+            with self.subTest(page=name):
+                self.assertEqual(internal.findall(Page(output, omit_source_chips=False).text), [])
+
+    def test_built_pages_have_no_github_links(self):
+        for name, output in self.built_pages.items():
+            for _, attrs in Page(output).elements:
+                if href := attrs.get('href'):
+                    host = (urlsplit(href).hostname or '').rstrip('.')
+                    with self.subTest(page=name, href=href):
+                        self.assertNotRegex(host, r'(?:^|\.)github\.com$')
 
     def test_strict_lint_notices_a_missing_rhetoric_tag(self):
         phrase = 'Superintelligence as early as Summer 2027.'

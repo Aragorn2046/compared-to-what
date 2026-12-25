@@ -51,7 +51,7 @@ CUSTOM_ATTRS = {
     'x-change': {'date', 'item', 'item-display', 'before', 'now', 'item-fact'}, 'x-cta': set(),
     'x-section': {'id', 'label', 'title', 'aliases'}, 'x-rhetoric': set(),
     'x-include': {'name'},
-    'x-dots': {'whole', 'part', 'sub', 'count', 'whole-fact', 'part-fact', 'sub-fact', 'columns'},
+    'x-dots': {'whole', 'part', 'sub', 'count', 'whole-label', 'part-label', 'sub-label', 'columns'},
     'x-guess': {'id', 'question', 'hint', 'fact', 'min', 'max', 'start', 'step', 'scale', 'suffix', 'suffix-one'},
 }
 BLOCK_TAGS = frozenset('article aside blockquote caption dd details div dl dt figcaption figure h1 h2 h3 h4 h5 h6 hr li ol p section summary table tbody td tfoot th thead tr ul'.split())
@@ -131,10 +131,12 @@ def validate_mailto(value, path, line):
                 if not separator or not re.fullmatch(r'(?:[A-Za-z0-9._~-]|%[0-9a-fA-F]{2})*', encoded):
                     break
                 decoded = unquote(encoded, errors='strict')
-                if key == 'body':
-                    decoded = decoded.replace('\r', '').replace('\n', '')
-                if any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in decoded):
+                compact = decoded.replace('\r', '').replace('\n', '') if key == 'body' else decoded
+                if any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in compact):
                     break
+                check_figure_free(decoded, path, f'mailto {key}', line)
+                if contains_prohibited(decoded):
+                    fail(path, line, f'prohibited name in mailto {key}')
             else:
                 return
         except UnicodeError:
@@ -357,9 +359,9 @@ def ratio_text(a, b, capitalise, path, line):
     return f'{prefix} {Decimal(digits):f} times:'
 
 
-def check_figure_free(text, path, field):
+def check_figure_free(text, path, field, line=1):
     if any(char.isnumeric() for char in text) or NUMBER_WORDS.search(text):
-        fail(path, 1, f'{field} must contain no figures')
+        fail(path, line, f'{field} must contain no figures')
 
 
 def share_image_size(root, image):
@@ -442,7 +444,10 @@ class TemplateParser(HTMLParser):
                 validate_mailto(value, self.path, line)
             elif name in ('href', 'src'):
                 validate_url(value, self.path, line, name)
-        return Node(tag, {name: '' if value is None else value for name, value in attrs}, line, self.path)
+        attrs = {name: '' if value is None else value for name, value in attrs}
+        if tag != 'span' and 'door-note' in attrs.get('class', '').split():
+            fail(self.path, line, 'door-note must be a span')
+        return Node(tag, attrs, line, self.path)
 
     def handle_starttag(self, tag, attrs):
         node = self.checked_node(tag, attrs)
@@ -774,15 +779,17 @@ class PageRenderer:
         if fact['source'] != key:
             fail(self.path, line, f'fact {fact_id!r} does not belong to source {key!r}')
         chip_class = 'source-chip source-chip-inline' if inline else 'source-chip'
-        visible_label = citation_label(source)
+        visible_label = esc(citation_label(source))
         accessible = ''
         if inline:
-            visible_label = str(self.source_numbers[key])
-            accessible = f' aria-label="{esc_attr(f"Source {visible_label}: {citation_label(source, short=True)}")}"'
+            index = self.source_numbers[key]
+            accessible = f' aria-label="{esc_attr(f"Source {index}: {citation_label(source, short=True)}")}"'
+            visible_label = (f'<span class="source-chip-bracket" aria-hidden="true"> [</span>{index}'
+                             '<span class="source-chip-bracket" aria-hidden="true">]</span>')
         evidence = f' data-related-facts="{esc_attr(" ".join(related))}"' if related else ''
         return (f'<a class="{chip_class}" data-src="{esc_attr(key)}" data-fact="{esc_attr(fact_id)}" data-proof="citation" href="#src-{esc_attr(key)}" '
                 f'aria-describedby="cite-{esc_attr(key)}"{accessible}{evidence}>'
-                f'{esc(visible_label)}</a>')
+                f'{visible_label}</a>')
 
     def fact_ids(self, fact_id):
         return (fact_id, *self.data.facts[fact_id].get('dependencies', []))
@@ -898,8 +905,8 @@ class PageRenderer:
             return int(value)
 
         count, columns = bounded('count', 10, 1000), bounded('columns', 10, 50)
-        if ('sub' in attrs) != ('sub-fact' in attrs):
-            fail(path, line, 'dots sub and sub-fact must appear together')
+        if ('sub' in attrs) != ('sub-label' in attrs):
+            fail(path, line, 'dots sub and sub-label must appear together')
         groups = ('whole', 'part', 'sub') if 'sub' in attrs else ('whole', 'part')
         values, units = [], set()
         for group in groups:
@@ -920,17 +927,13 @@ class PageRenderer:
         prefix = f'dots-{self.dots_count}'
         tones = ('rest', 'ring' if subset else 'solid', 'solid')
         legend = []
-        for group, tone, expected in zip(groups, tones, (None, part_count, sub_count)):
-            key = require(attrs, f'{group}-fact', path, line)
-            fact = self.fact(key, line)
-            display = fact['display']
-            if expected is not None:
-                first = next((match[0] for match in NUMBER_TOKEN.finditer(display)
-                              if re.fullmatch(r'(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)', match[0])), None)
-                if first is None or (first.replace(',', '').lstrip('0') or '0') != str(expected):
-                    fail(path, line, f'dots {group}-fact first whole number must be {expected}')
+        for group, tone, total in zip(groups, tones, (count, part_count, sub_count)):
+            field = f'{group}-label'
+            label = require(attrs, field, path, line)
+            check_figure_free(label, path, field, line)
             legend.append(f'<li><span class="dots-swatch dots-{tone}" aria-hidden="true"></span><span>'
-                          f'{self.fact_text(key, display)}{self.chips(self.fact_ids(key), line)}</span></li>')
+                          f'<span data-nonclaim="dots-count">{total:,}</span> {esc(label)}'
+                          f'{self.chips(self.fact_ids(attrs[group]), line)}</span></li>')
         patterns, shapes = [], []
         for tone, start, stop in zip(tones, (part_count, sub_count, 0), (count, part_count, sub_count)):
             if start == stop:
@@ -949,7 +952,8 @@ class PageRenderer:
         attrs, line, path = node.attrs, node.line, node.path
         guess_id = identifier(require(attrs, 'id', path, line), path, line, 'guess')
         question, hint = (require(attrs, key, path, line) for key in ('question', 'hint'))
-        fact = self.fact(require(attrs, 'fact', path, line), line)
+        fact_id = require(attrs, 'fact', path, line)
+        fact = self.fact(fact_id, line)
         scale = attrs.get('scale', 'linear')
         if scale not in ('linear', 'log'):
             fail(path, line, 'guess scale must be linear or log')
@@ -962,10 +966,25 @@ class PageRenderer:
         minimum, maximum, start = (values[key] for key in ('min', 'max', 'start'))
         if minimum >= maximum or not minimum <= start <= maximum:
             fail(path, line, 'guess needs min < max and start within the range')
-        if scale == 'linear' and values['step'] <= 0:
-            fail(path, line, 'guess step must be positive')
+        if scale == 'linear':
+            step = values['step']
+            if step <= 0:
+                fail(path, line, 'guess step must be positive')
+            origin, initial, interval = (Fraction(str(value)) for value in (minimum, start, step))
+            if (initial - origin) % interval:
+                fail(path, line, 'guess start must lie on the step grid from min')
         if scale == 'log' and minimum <= 0:
             fail(path, line, 'log guess min must be positive')
+        fact_attrs = {'x-fact': ('id',), 'x-stat': ('fact', 'label-fact', 'note-fact'),
+                      'x-ratio': ('a', 'b'), 'span': ('data-fact',)}
+
+        def shows_answer(parent):
+            return any(any(child.attrs.get(key) == fact_id for key in fact_attrs.get(child.tag, ()))
+                       or shows_answer(child) for child in parent.children
+                       if isinstance(child, Node) and child.tag != 'x-guess')
+
+        if not shows_answer(node):
+            fail(path, line, 'guess body must show its answer fact')
         config = ''.join(f' data-{key}="{value}"' for key, value in values.items())
         return (f'<section class="guess" id="{guess_id}" aria-labelledby="{guess_id}-question">\n'
                 f'<h3 id="{guess_id}-question">{esc(question)}</h3>\n'
@@ -1321,8 +1340,15 @@ class PageRenderer:
 def read_template(root, path, shared=False):
     try:
         file = root / path
-        if shared and not S_ISREG(file.lstat().st_mode):
-            fail(path, 1, 'expected a regular file')
+        if shared:
+            directory = root / 'content/shared'
+            if directory.is_symlink():
+                fail(path, 1, 'shared directory must not be a symlink')
+            if not S_ISREG(file.lstat().st_mode):
+                fail(path, 1, 'expected a regular file')
+            directory = directory.resolve()
+            if not directory.is_relative_to(root.resolve()) or not file.resolve().is_relative_to(directory):
+                fail(path, 1, 'shared fragment must be inside content/shared under the build root')
         text = file.read_text(encoding='utf-8')
     except (OSError, UnicodeError) as exc:
         fail(path, 1, str(exc))
@@ -1426,17 +1452,28 @@ class BodyLint(HTMLParser):
     def authorised_leaf(self, node, parents):
         tag, attrs, children = node['tag'], node['attrs'], node['children']
         path, line = node['where']
+        marker, proof = attrs.get('data-nonclaim'), attrs.get('data-proof')
+        classes = attrs.get('class', '').split()
+        inline_citation = proof == 'citation' and 'source-chip-inline' in classes
+        if inline_citation:
+            for index, bracket in ((0, ' ['), (-1, ']')):
+                child = children[index] if children else None
+                if (not isinstance(child, dict) or child['tag'] != 'span' or
+                        child['attrs'] != {'class': 'source-chip-bracket', 'aria-hidden': 'true'} or
+                        [item[0] if isinstance(item, tuple) else None for item in child['children']] != [bracket]):
+                    fail(path, line, 'invalid inline citation brackets')
+            children = children[1:-1]
         if any(isinstance(child, dict) for child in children):
             if 'data-nonclaim' in attrs or 'data-proof' in attrs:
                 fail(path, line, 'nonclaim and generated proof must contain text only')
             return False
         value = ''.join(child[0] for child in children)
-        marker = attrs.get('data-nonclaim')
         if marker is not None:
-            classes = attrs.get('class', '').split()
             if marker == 'cycle-step':
                 valid = (('cycle-number' in classes and re.fullmatch(r'[1-5]', value)) or
                          ('cycle-return-number' in classes and value == 'one'))
+            elif marker == 'dots-count':
+                valid = re.fullmatch(r'0|[1-9][0-9]{0,2}|1,000', value)
             elif marker == 'correction-date':
                 valid = ('correction-date' in classes and re.fullmatch(r'\d{4}-\d{2}-\d{2}', value) and
                          bool(parents and parents[-1]['attrs'].get('data-label') == 'Date'))
@@ -1457,7 +1494,6 @@ class BodyLint(HTMLParser):
             if tag != 'span' or not valid:
                 fail(path, line, f'invalid nonclaim marker {marker!r}')
             return True
-        proof = attrs.get('data-proof')
         if proof == 'page-address':
             expected = self.data.site['base_url'].rstrip('/') + '/deal'
             if tag != 'a' or attrs.get('href') != expected or value != expected:
@@ -1490,10 +1526,9 @@ class BodyLint(HTMLParser):
             'reference-period': list(reference_period_values(fact)),
         }
         if proof == 'citation':
-            classes = attrs.get('class', '').split()
             label = citation_label(source)
             valid = tag == 'a' and attrs.get('href') == '#src-' + source_id and 'source-chip' in classes
-            if 'source-chip-inline' in classes:
+            if inline_citation:
                 label = str(self.source_numbers.get(source_id, ''))
                 valid = valid and bool(label) and attrs.get('aria-label') == f'Source {label}: {citation_label(source, short=True)}'
             related = attrs.get('data-related-facts', '').split()
@@ -1596,8 +1631,8 @@ def site_shell(data, page, body):
                        '  <meta name="twitter:card" content="summary_large_image">')
     print_logo = print_address = ''
     if page['slug'] == 'deal':
-        print_logo = ('<img class="print-only sheet-logo" src="assets/brand/wordmark-small-fade-24px.png" '
-                      'width="239" height="30" alt="Aragorn">\n')
+        print_logo = ('<img class="print-only sheet-logo" src="assets/brand/wordmark-v31-fade-name-800.png" '
+                      'width="800" height="99" alt="Aragorn">\n')
         print_address = (f'<p class="print-only sheet-address"><a data-proof="page-address" href="{esc_attr(canonical)}">'
                          f'{esc(canonical)}</a></p>\n')
     svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="8" fill="#04060A"/><text x="32" y="46" text-anchor="middle" font-family="sans-serif" font-size="45" fill="#FAD38D">?</text></svg>'
