@@ -12,9 +12,10 @@
     "publisher": {"@type": "Person", "name": "Aragorn Meulendijks"}
   },
   "nav": [
-    {"label": "Context", "href": "./#context"},
-    {"label": "Priorities", "href": "./#priorities"},
+    {"label": "Your worry", "href": "./#worries"},
     {"label": "Results", "href": "./#results"},
+    {"label": "Numbers", "href": "./#context"},
+    {"label": "The deal", "href": "deal"},
     {"label": "Flywheel", "href": "./#flywheel"},
     {"label": "Nuclear", "href": "./#nuclear"},
     {"label": "Clean power", "href": "./#building"},
@@ -24,6 +25,7 @@
   "footer_groups": [
     {"title": "This site", "links": [
       {"label": "The argument", "href": "./"},
+      {"label": "The fair deal", "href": "deal"},
       {"label": "Corrections", "href": "corrections"},
       {"label": "Sources", "href": "./#sources"}
     ]},
@@ -33,7 +35,8 @@
     ]}
   ],
   "pages": [
-    {"slug": "index", "file": "index.html", "title": "What AI really uses, and what we get for it", "description": "What AI and data centres really use, in energy and water, compared with golf courses, leaking pipes, lawns and flights. And what we get for it. Every number with its source.", "nav_label": "Home"},
+    {"slug": "index", "file": "index.html", "title": "What AI really uses, and what we get for it", "description": "What AI and data centres really use, in energy and water, compared with golf courses, leaking pipes, lawns and flights. And what we get for it. Every number with its source.", "nav_label": "Home", "share_title": "How much of the world's power goes to data centres? Take a guess.", "share_description": "Compared to what? Guess, then see the number and where it comes from. With a fair deal for every town that is asked to make room for a data centre.", "share_image": "assets/share.png", "share_image_alt": "A field of equal dots: all the electricity on Earth. The question on it: how many are data centres?"},
+    {"slug": "deal", "file": "deal.html", "title": "The fair deal", "description": "The terms a town can ask of anyone who wants to build a data centre. On a sheet to print and take along.", "nav_label": "The deal", "share_title": "Asked for a data centre in your town? Bring this list.", "share_description": "The terms a town can ask of the builder: the power bill, noise, water, heat, tax and more. On a sheet to print and take along.", "share_image": "assets/share-deal.png", "share_image_alt": "The fair deal: say yes, on these terms."},
     {"slug": "corrections", "file": "corrections.html", "title": "Corrections", "description": "Every number this site got wrong, what the source really says, and what changed.", "nav_label": "Corrections"}
   ]
 }

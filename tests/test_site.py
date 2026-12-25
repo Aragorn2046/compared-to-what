@@ -9,11 +9,14 @@ import tempfile
 import unittest
 from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import build
 
 BASE_URL = 'https://datacenterphobia.itsmrmetaverse.com/'
-PAGES = ('index.html', 'corrections.html')
+PAGES = ('index.html', 'corrections.html', 'deal.html')
+
+DEAL_SENTENCES = ("If the builder won't sign it, vote no. I would too.", 'Say yes. On these terms.')
 
 OWNER_SENTENCES = (
     "AI currently already helps design chips, control data-centre cooling and improve AI training, but soon it will completely autonomously do all of those things, better than any human can. Just look at the latest paper published by Anthropic on where AI's progress in terms of capabilities could be in 2027. Superintelligence as early as Summer 2027. Agents with autonomous working horizons that are practically infinite.",
@@ -26,10 +29,10 @@ OWNER_SENTENCES = (
     'recycling costs more than storage',
     'It represents our only realistic avenue to save our world from the pollution and destruction caused by the first 3 industrial revolutions.',
     "I expect we'll see small modular fusion reactors within the next ten years. That's my forecast, not a fact yet",
-)
+    'The name is a provocation. Your question is not.',
+) + DEAL_SENTENCES
 
 SETTLED_FACTS = (
-    'Bitcoin mining, mid-2024',
     'behind industrial motors, air conditioning and electric vehicles',
     'By the end of 2025, 2,350 disaster-related deaths were officially recognised in Fukushima prefecture, including deaths linked to evacuation and displacement.',
     '64 gigatonnes of CO2-equivalent greenhouse gas emissions',
@@ -54,8 +57,8 @@ OLD_BOOKMARKS = ('changelog', 'criticisms', 'datacenters', 'denominator', 'featu
 
 
 class Page(HTMLParser):
-    """Collect elements and visible text, with source chips left out of the text."""
-    def __init__(self, output):
+    """Collect elements and visible text."""
+    def __init__(self, output, track_guesses=False, omit_source_chips=True):
         super().__init__(convert_charrefs=True)
         self.elements = []
         self.chips = []
@@ -63,6 +66,11 @@ class Page(HTMLParser):
         self.element_text = {}
         self.open_tag = None
         self.skip = None
+        self.track_guesses = track_guesses
+        self.omit_source_chips = omit_source_chips
+        self.guess_prefixes = {}
+        self.guess = None
+        self.guess_display = None
         self.feed(output)
         self.close()
         self.text = ' '.join(''.join(self.parts).split())
@@ -71,12 +79,22 @@ class Page(HTMLParser):
         attrs = dict(attrs)
         self.elements.append((tag, attrs))
         classes = (attrs.get('class') or '').split()
+        if self.track_guesses:
+            if 'guess' in classes:
+                self.guess = attrs['id']
+            if 'guess-controls' in classes:
+                self.guess_display = attrs['data-answer']
+            if 'guess-answer' in classes:
+                self.guess_prefixes[self.guess] = (
+                    ' '.join(self.guess_display.split()), ' '.join(''.join(self.parts).split()))
         if tag in build.BLOCK_TAGS or tag == 'br':
             self.parts.append(' ')
         if self.skip:
             return
         if tag == 'a' and 'source-chip' in classes:
             self.chips.append(attrs)
+            if not self.omit_source_chips:
+                return
             # The space before a chip belongs to the chip.
             while self.parts and not self.parts[-1].strip():
                 self.parts.pop()
@@ -99,6 +117,7 @@ class Page(HTMLParser):
     def handle_data(self, data):
         if self.skip:
             return
+        data = data.replace('\u2060', '')
         self.parts.append(data)
         if self.open_tag:
             name = self.open_tag[1]
@@ -117,6 +136,15 @@ class ChartStyleTests(unittest.TestCase):
         for body in bars:
             self.assertNotRegex(body, r'(?:^|;)\s*min-width\s*:')
 
+    def test_changelog_cells_do_not_use_grid_or_flex(self):
+        css = (build.ROOT / 'assets/site.css').read_text(encoding='utf-8')
+        rules = re.findall(r'([^{}]+)\{([^{}]*)\}', css)
+        cells = [body for selectors, body in rules
+                 if any(re.fullmatch(r'\.changelog\s+td', selector.strip()) for selector in selectors.split(','))]
+        self.assertTrue(cells)
+        for body in cells:
+            self.assertNotRegex(body, r'(?:^|;)\s*display\s*:\s*(?:grid|flex)\b')
+
 
     def test_one_scroll_offset_per_layout_clears_the_sticky_header(self):
         css = (build.ROOT / 'assets/site.css').read_text(encoding='utf-8')
@@ -133,12 +161,15 @@ class RealSiteTests(unittest.TestCase):
     def setUpClass(cls):
         with tempfile.TemporaryDirectory() as output, contextlib.redirect_stderr(io.StringIO()):
             cls.files, cls.report = build.build(build.ROOT, output, strict=True)
+            cls.built_pages = {path.relative_to(output).as_posix(): path.read_text(encoding='utf-8')
+                               for path in Path(output).rglob('*.html')}
         cls.pages = {name: Page(cls.files[name]) for name in PAGES}
 
     def test_owner_sentences_stand_word_for_word(self):
-        for sentence in OWNER_SENTENCES:
-            with self.subTest(sentence=sentence):
-                self.assertTrue(sentence in self.pages['index.html'].text, 'sentence is missing or changed')
+        for name, sentences in (('index.html', OWNER_SENTENCES), ('deal.html', DEAL_SENTENCES)):
+            for sentence in sentences:
+                with self.subTest(page=name, sentence=sentence):
+                    self.assertIn(sentence, self.pages[name].text, 'sentence is missing or changed')
 
     def test_the_69_percent_figure_leads_to_its_evidence(self):
         output = self.files['index.html']
@@ -149,7 +180,7 @@ class RealSiteTests(unittest.TestCase):
         paragraphs = [text for text in re.findall(r'<p\b[^>]*>.*?</p>', output, re.S) if figure in text]
         self.assertEqual(len(paragraphs), 1)
         self.assertRegex(paragraphs[0].split(figure, 1)[1],
-                         r'^[^<]*</span>\s*<a class="source-chip [^>]*href="#src-anthropic-rsi-2026"')
+                         r'^[^<]*</span><span class="source-chips">&#8288;<a class="source-chip [^>]*href="#src-anthropic-rsi-2026"')
         url = html.escape(registry['sources']['anthropic-rsi-2026']['url'])
         self.assertIn(f'<a href="{url}">that paper</a>', paragraphs[0])
         item = output.split('<li id="src-anthropic-rsi-2026">', 1)[1].split('<li id="src-', 1)[0]
@@ -162,6 +193,7 @@ class RealSiteTests(unittest.TestCase):
                 self.assertIn(name, ids)
 
     def test_settled_facts_are_present(self):
+        self.assertRegex(self.pages['index.html'].text, r'Bitcoin mining, mid[ -]2024\b')
         for text in SETTLED_FACTS:
             with self.subTest(text=text):
                 self.assertTrue(text in self.pages['index.html'].text, 'text is missing or changed')
@@ -195,9 +227,9 @@ class RealSiteTests(unittest.TestCase):
                 payload = self.files[name].split('<script type="application/ld+json">', 1)[1].split('</script>', 1)[0]
                 self.assertEqual(json.loads(payload)['url'], BASE_URL)
                 self.assertEqual(page.attribute('a', 'aria-current', 'page', 'href'),
-                                 [] if name == 'index.html' else ['corrections'])
+                                 [] if name == 'index.html' else [Path(name).stem])
                 links = [attrs['href'] for tag, attrs in page.elements if tag == 'a' and 'href' in attrs]
-                self.assertEqual(links.count('corrections'), 4 if name == 'index.html' else 3)
+                self.assertEqual(links.count('corrections'), 5 if name == 'index.html' else 3)
                 self.assertIn('./', links)
                 self.assertNotIn('compared-to-what.itsmrmetaverse.com', self.files[name].casefold())
 
@@ -208,11 +240,16 @@ class RealSiteTests(unittest.TestCase):
     def test_source_chips_point_to_a_source_on_the_same_page(self):
         for name, page in self.pages.items():
             ids = {attrs['id'] for _, attrs in page.elements if 'id' in attrs}
-            self.assertTrue(page.chips)
+            sources = [attrs['id'] for tag, attrs in page.elements
+                       if tag == 'li' and attrs.get('id', '').startswith('src-')]
+            self.assertEqual(bool(page.chips), name != 'deal.html')
             for chip in page.chips:
                 with self.subTest(page=name, source=chip['data-src']):
                     self.assertTrue(chip['href'].startswith('#src-'))
                     self.assertIn(chip['href'][1:], ids)
+                    if 'source-chip-inline' in chip['class'].split():
+                        number = sources.index(chip['href'][1:]) + 1
+                        self.assertTrue(chip['aria-label'].startswith(f'Source {number}: '))
 
     def test_external_links_use_https(self):
         for name, page in self.pages.items():
@@ -220,17 +257,45 @@ class RealSiteTests(unittest.TestCase):
                 href = attrs.get('href') or ''
                 if re.match(r'[a-z][a-z0-9+.-]*:|//', href, re.I) and attrs.get('rel') != 'icon':
                     with self.subTest(page=name, tag=tag, href=href):
-                        self.assertTrue(href.startswith('https://'))
+                        if tag == 'a' and href.lower().startswith('mailto:'):
+                            build.validate_mailto(href, name, 1)
+                        else:
+                            self.assertTrue(href.startswith('https://'))
 
-    def test_every_fact_and_source_is_used(self):
+    def test_guess_answer_text_does_not_precede_its_reveal(self):
+        page = Page(self.files['index.html'], track_guesses=True)
+        guesses = {attrs['id'] for _, attrs in self.pages['index.html'].elements if attrs.get('class') == 'guess'}
+        self.assertTrue(guesses)
+        self.assertEqual(page.guess_prefixes.keys(), guesses)
+        for guess, (display, prefix) in page.guess_prefixes.items():
+            with self.subTest(guess=guess):
+                self.assertNotIn(re.sub(r'^about ', '', display, flags=re.I), prefix)
+
+    def test_all_facts_and_sources_are_used(self):
         self.assertEqual(self.report['facts_unused'], [])
         self.assertEqual(self.report['sources_unused'], [])
+
+    def test_visible_text_has_no_internal_ids_or_pronoun_label(self):
+        internal = re.compile(r'(?<![\w-])(?!mid-20[0-9]{2}(?![\w-]))'
+                              r'[a-z]+(?:-[a-z]+)*-20[0-9]{2}(?![\w-])|(?i:\bpronoun\b)')
+        for name, output in self.built_pages.items():
+            with self.subTest(page=name):
+                self.assertEqual(internal.findall(Page(output, omit_source_chips=False).text), [])
+
+    def test_built_pages_have_no_github_links(self):
+        for name, output in self.built_pages.items():
+            for _, attrs in Page(output).elements:
+                if href := attrs.get('href'):
+                    host = (urlsplit(href).hostname or '').rstrip('.')
+                    with self.subTest(page=name, href=href):
+                        self.assertNotRegex(host, r'(?:^|\.)github\.com$')
 
     def test_strict_lint_notices_a_missing_rhetoric_tag(self):
         phrase = 'Superintelligence as early as Summer 2027.'
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             shutil.copytree(build.ROOT / 'content', root / 'content')
+            shutil.copytree(build.ROOT / 'assets', root / 'assets')
             path = root / 'content/pages/index.html'
             text = path.read_text(encoding='utf-8')
             tagged = f'<x-rhetoric>{phrase}</x-rhetoric>'
