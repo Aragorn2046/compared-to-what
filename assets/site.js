@@ -44,6 +44,10 @@
     result.tabIndex = -1;
     const guessed = document.createElement('p');
     const solution = document.createElement('p');
+    guessed.id = `${range.id}-guessed`;
+    solution.id = `${range.id}-solution`;
+    result.setAttribute('role', 'group');
+    result.setAttribute('aria-labelledby', `${guessed.id} ${solution.id}`);
     const valueText = document.createElement('span');
     valueText.className = 'stat-value';
     const display = controls.dataset.answer;
@@ -57,13 +61,9 @@
     const start = Number(controls.dataset.start);
     range.min = log ? Math.log10(min) : min;
     range.max = log ? Math.log10(max) : max;
+    range.step = log ? 'any' : controls.dataset.step;
     const resetRange = () => {
-      range.step = log ? 'any' : controls.dataset.step;
       range.value = log ? Math.log10(start) : start;
-      if (!log && range.valueAsNumber !== start) {
-        range.step = 'any';
-        range.value = start;
-      }
     };
     resetRange();
 
@@ -83,10 +83,7 @@
       answer.hidden = false;
       controls.hidden = true;
     };
-    range.addEventListener('input', () => {
-      if (!log && range.step === 'any') range.step = controls.dataset.step;
-      showValue();
-    });
+    range.addEventListener('input', showValue);
     controls.querySelector('button').addEventListener('click', () => {
       guessed.textContent = `You guessed ${output.value}.`;
       answer.prepend(result);
@@ -132,6 +129,7 @@
     panel.setAttribute('aria-label', 'Source evidence');
     document.body.append(panel);
     let invoker;
+    let openOnPointerDown;
     const place = () => {
       if (!invoker || !panel.matches(':popover-open')) return;
       const chip = invoker.getBoundingClientRect();
@@ -145,14 +143,27 @@
     };
     panel.addEventListener('toggle', () => {
       if (panel.matches(':popover-open') || !invoker) return;
-      invoker.focus({ preventScroll: true });
+      if (panel.contains(document.activeElement) || document.activeElement === document.body) {
+        invoker.focus({ preventScroll: true });
+      }
       invoker = null;
     });
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, { passive: true });
+    document.addEventListener('pointerdown', (event) => {
+      const chip = event.target.closest('a.source-chip');
+      openOnPointerDown = plainClick(event) && chip === invoker && panel.matches(':popover-open') ? chip : null;
+    });
     document.addEventListener('click', (event) => {
       const chip = event.target.closest('a.source-chip');
+      const wasOpen = event.detail > 0 && chip && chip === openOnPointerDown;
+      openOnPointerDown = null;
       if (!chip || !plainClick(event)) return;
+      if (wasOpen || (invoker === chip && panel.matches(':popover-open'))) {
+        event.preventDefault();
+        if (panel.matches(':popover-open')) panel.hidePopover();
+        return;
+      }
       const source = fragmentTarget(chip.hash);
       const keys = [chip.dataset.fact, ...(chip.dataset.relatedFacts?.split(' ') ?? [])];
       const facts = keys.map((key) =>
@@ -160,11 +171,6 @@
       const title = source?.querySelector('[data-proof="source-title"]')?.closest('a');
       if (!facts.length || !title) return;
       event.preventDefault();
-      if (invoker === chip && panel.matches(':popover-open')) {
-        panel.hidePopover();
-        return;
-      }
-
       const heading = document.createElement('p');
       const titleLink = title.cloneNode(true);
       const date = source.querySelector('[data-proof="publication-date"]');

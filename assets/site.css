@@ -88,6 +88,7 @@ button.button { cursor: pointer; }
 .source-chip:hover { background: var(--panel-raised); border-color: var(--gold); }
 .source-chips { isolation: isolate; white-space: nowrap; }
 .source-chip-inline { position: relative; display: inline; min-height: 0; margin-inline-start: .21em; padding: 0 .35em; border-radius: 1em; font: 500 .72em var(--mono); line-height: inherit; }
+.source-chip-bracket { font-size: 0; }
 .source-chip-inline + .source-chip-inline { margin-inline-start: .3472em; }
 .source-chip-inline::after { position: absolute; z-index: -1; top: 50%; left: 50%; width: 44px; height: calc(1lh / .72); transform: translate(-50%, -50%); content: ''; }
 .source-panel { position: fixed; inset: var(--source-top, 8px) auto auto var(--source-left, 8px); width: min(420px, 100% - 16px); max-height: min(70vh, 100% - 16px); margin: 0; padding: 18px; overflow: auto; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel-raised); color: var(--text); font-size: .9rem; }
@@ -194,7 +195,7 @@ p + .fold, .fold:has(+ p) { margin-block: 24px; }
 .door > summary::after, .fold > summary::after { position: absolute; top: calc(50% - 7px); right: 16px; width: 14px; height: 14px; background: linear-gradient(var(--gold), var(--gold)) center / 100% 2px no-repeat, linear-gradient(var(--gold), var(--gold)) center / 2px 100% no-repeat; content: ''; }
 .door[open] > summary::after, .fold[open] > summary::after { background-size: 100% 2px, 0 0; }
 .door > summary h3, .door-note { margin: 0; }
-.door-note { color: var(--muted); font-size: .85rem; }
+.door-note { display: block; color: var(--muted); font-size: .85rem; }
 .door-body { padding: 16px; border-top: 1px solid var(--line); }
 .door-body p { max-width: 70ch; }
 .door-label { margin-bottom: 6px; color: var(--gold); font: 500 .75rem/1.5 var(--mono); }
@@ -214,8 +215,7 @@ ol.deal { margin: 24px 0; padding: 0; list-style: none; }
 @media (min-width: 760px) { ol.deal { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 900px) {
   .doors { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
-  .doors:has(> .door[open]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .door[open] { grid-row: 1; grid-column: 1 / -1; }
+  .doors:has(.door[open]) { grid-template-columns: minmax(0, 1fr); }
   .person { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cycle-diagram { padding-left: 0; }
   .cycle-return { display: none; }
