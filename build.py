@@ -931,7 +931,8 @@ class PageRenderer:
             field = f'{group}-label'
             label = require(attrs, field, path, line)
             check_figure_free(label, path, field, line)
-            legend.append(f'<li><span class="dots-swatch dots-{tone}" aria-hidden="true"></span><span>'
+            swatch = f'<span class="dots-swatch dots-{tone}" aria-hidden="true"></span>' if group != 'whole' else ''
+            legend.append(f'<li>{swatch}<span>'
                           f'<span data-nonclaim="dots-count">{total:,}</span> {esc(label)}'
                           f'{self.chips(self.fact_ids(attrs[group]), line)}</span></li>')
         patterns, shapes = [], []
@@ -975,13 +976,21 @@ class PageRenderer:
                 fail(path, line, 'guess start must lie on the step grid from min')
         if scale == 'log' and minimum <= 0:
             fail(path, line, 'log guess min must be positive')
-        fact_attrs = {'x-fact': ('id',), 'x-stat': ('fact', 'label-fact', 'note-fact'),
-                      'x-ratio': ('a', 'b'), 'span': ('data-fact',)}
+        fact_attrs = {'x-fact': ('id',), 'x-stat': ('fact', 'label-fact', 'note-fact')}
 
         def shows_answer(parent):
-            return any(any(child.attrs.get(key) == fact_id for key in fact_attrs.get(child.tag, ()))
-                       or shows_answer(child) for child in parent.children
-                       if isinstance(child, Node) and child.tag != 'x-guess')
+            for child in parent.children:
+                if not isinstance(child, Node) or child.tag == 'x-guess':
+                    continue
+                if any(child.attrs.get(key) == fact_id for key in fact_attrs.get(child.tag, ())):
+                    return True
+                if (child.tag == 'span' and child.attrs.get('data-fact') == fact_id
+                        and all(isinstance(part, Text) for part in child.children)
+                        and ''.join(part.value for part in child.children) == fact['display']):
+                    return True
+                if shows_answer(child):
+                    return True
+            return False
 
         if not shows_answer(node):
             fail(path, line, 'guess body must show its answer fact')

@@ -148,6 +148,11 @@
       }
       invoker = null;
     });
+    panel.addEventListener('focusout', (event) => {
+      if (!event.relatedTarget || panel.contains(event.relatedTarget) || !panel.matches(':popover-open')) return;
+      invoker = null;
+      panel.hidePopover();
+    });
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, { passive: true });
     document.addEventListener('pointerdown', (event) => {

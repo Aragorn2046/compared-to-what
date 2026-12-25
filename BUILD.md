@@ -41,7 +41,7 @@ Set `share_title` and `share_description` on a page to customise its link previe
 | `x-stat` | Fact tile with a `label` and optional `note`. Use `label-fact`, `label-period` or `note-fact` for sourced figures. |
 | `x-bars` / `x-bar` | Linear chart with `title`, `unit` and optional `caption`. Each row has a `fact`, `label` and optional `label-period` and `tone` (`gold` or `muted`). |
 | `x-dots` | Dot chart with quantitative `whole`, `part` and optional `sub` facts in the same unit. Set `count` to 10–1000 and `columns` to 10–50. Supply `whole-label`, `part-label` and, with `sub`, `sub-label` in plain text without figures or number words. The build adds each dot count and its value fact's source chips. |
-| `x-guess` | Guess with `id`, `question`, `hint`, answer `fact`, `min`, `max`, `start` and optional `suffix` and `suffix-one`. Use `suffix-one` when the displayed guess is 1. Use `scale="linear"` with a positive `step` and a `start` on the step grid from `min`, or `scale="log"` with a positive minimum. Show the answer fact in the body with `x-fact`, `x-stat`, `x-ratio` or a `data-fact` span. |
+| `x-guess` | Guess with `id`, `question`, `hint`, answer `fact`, `min`, `max`, `start` and optional `suffix` and `suffix-one`. Use `suffix-one` when the displayed guess is 1. Use `scale="linear"` with a positive `step` and a `start` on the step grid from `min`, or `scale="log"` with a positive minimum. Show the answer fact's display text in the body with `x-fact`, `x-stat` or a `data-fact` span. |
 | `x-include` | Insert a regular file whose real path is inside `content/shared/` under the build root. The shared directory must be a regular directory. Use the filename without `.html` as `name`. Shared fragments cannot include another fragment. |
 | `x-ratio` | Divide fact `a` by fact `b`. Use optional `text` and `capitalise`. |
 | `x-quote` | Supply `cite`, `date`, `source`, `fact` and `date-fact`. Include the entire registered passage. The fact sets the label and cuts appear as `[...]`. A dash or minus sign directly before a number stops the build. |
@@ -89,7 +89,7 @@ Replace the fact IDs with registered IDs. Keep `<x-sources/>` on every page that
 </x-guess>
 
 <x-dots whole="F1" part="F2" sub="F3" count="1000" columns="40"
-  whole-label="samples" part-label="with results" sub-label="with a full result"/>
+  whole-label="dots are all samples" part-label="of them have results" sub-label="of those have a full result"/>
 ```
 
 ### Deal sheet

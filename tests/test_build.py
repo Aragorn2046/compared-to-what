@@ -355,7 +355,8 @@ class MarkupSafetyTests(SiteFixture):
 
 class BuildingBlockTests(SiteFixture):
     dots = ('<x-dots whole="first" part="third" sub="second" count="100" columns="10" '
-            'whole-label="samples" part-label="with results" sub-label="with a full result"/>')
+            'whole-label="dots are all samples" part-label="of them have results" '
+            'sub-label="of those have a full result"/>')
     guess = ('<x-guess id="estimate" question="How much?" hint="Think about the scale." '
              'fact="second" min="0" max="50" start="15" step="0.5" scale="linear" suffix=" litres">'
              '<p id="answer">The answer is <x-fact id="second"/>.</p></x-guess>')
@@ -423,16 +424,22 @@ class BuildingBlockTests(SiteFixture):
         self.assertTrue(all('source-chip-inline' in attrs['class'].split() for attrs, _ in markup.chips))
         self.assertEqual([(attrs['data-fact'], text.strip()) for attrs, text in markup.chips],
                          [('first', '[1]'), ('third', '[1]'), ('second', '[2]'), ('first', '[1]')] * 2)
+        legend = output.split('<ul class="dots-legend" role="list">', 1)[1].split('</ul>', 1)[0]
+        total, part, sub = legend.split('<li>')[1:]
+        self.assertNotIn('dots-swatch', total)
+        self.assertIn('dots-swatch dots-ring', part)
+        self.assertIn('dots-swatch dots-solid', sub)
         self.page = self.dots.replace('count="100"', 'count="1000"') + SOURCES
         markup = MarkupCollector(self.output())
-        for legend in ('1,000 samples [1]', '500 with results [1]', '40 with a full result [2] [1]'):
+        for legend in ('1,000 dots are all samples [1]', '500 of them have results [1]',
+                       '40 of those have a full result [2] [1]'):
             self.assertIn(legend, markup.text.replace('\u2060', '').replace('\n', ''))
         self.page = self.dots.replace('count="100"', 'count="101"') + SOURCES
         self.assertIn('viewBox="0 0 100 110"', self.output())
 
         self.facts['second'].pop('value')
         self.facts['second'].pop('unit')
-        self.page = self.dots.replace(' sub="second"', '').replace(' sub-label="with a full result"', '') + SOURCES
+        self.page = self.dots.replace(' sub="second"', '').replace(' sub-label="of those have a full result"', '') + SOURCES
         output = self.output()
         self.assertIn('url(#dots-1-solid)', output)
         self.assertNotIn('url(#dots-1-ring)', output)
@@ -441,9 +448,9 @@ class BuildingBlockTests(SiteFixture):
         self.set_dot_values()
         for old, new, error in (('count="100"', 'count="1001"', 'dots count'),
                                 ('columns="10"', 'columns="9"', 'dots columns'),
-                                ('sub-label="with a full result"', '', 'must appear together'),
+                                ('sub-label="of those have a full result"', '', 'must appear together'),
                                 ('samples', '100 samples', 'whole-label must contain no figures'),
-                                ('with results', 'fifty results', 'part-label must contain no figures')):
+                                ('have results', 'have fifty results', 'part-label must contain no figures')):
             with self.subTest(attribute=old):
                 self.assert_page_error(self.dots.replace(old, new), error)
         self.assert_page_error(self.dots.replace('part="third" sub="second"', 'part="second" sub="third"'),
@@ -493,7 +500,8 @@ class BuildingBlockTests(SiteFixture):
         self.assertIn('data-start="0.3"', self.output())
 
     def test_guess_body_must_show_the_answer_fact(self):
-        for body in ('The answer is unavailable', '<x-fact id="first"/>', '<x-period fact="second" value="2019"/>'):
+        for body in ('The answer is unavailable', '<x-fact id="first"/>', '<x-period fact="second" value="2019"/>',
+                     '<span data-src="two" data-fact="second"><em>Unavailable</em></span>'):
             with self.subTest(body=body):
                 self.assert_page_error(self.guess.replace('<x-fact id="second"/>', body),
                                        'guess body must show its answer fact')
@@ -504,9 +512,11 @@ class BuildingBlockTests(SiteFixture):
                 self.output()
         self.facts['first'].update(value=100, unit='units')
         self.facts['second'].update(value=4, unit='units')
-        self.page = self.guess.replace('<p id="answer">The answer is <x-fact id="second"/>.</p>',
-                                       '<x-ratio a="second" b="first"/>') + SOURCES
-        self.output()
+        for body in ('<x-ratio a="second" b="first"/>', '<x-ratio a="first" b="second"/>'):
+            with self.subTest(body=body):
+                self.assert_page_error(
+                    self.guess.replace('<p id="answer">The answer is <x-fact id="second"/>.</p>', body),
+                    'guess body must show its answer fact')
 
     def test_deal_sheet_has_print_brand_and_canonical_address(self):
         self.site['pages'].append({'slug': 'deal', 'file': 'deal.html', 'title': 'The deal', 'nav_label': 'Deal'})

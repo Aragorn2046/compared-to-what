@@ -110,6 +110,7 @@ button.button { cursor: pointer; }
 .dots-solid { fill: var(--gold); background: var(--gold); }
 .dots-legend { margin: 16px 0 0; padding: 0; list-style: none; }
 .dots-legend li { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 8px; }
+.dots-legend li > :last-child { grid-column: 2; }
 .dots-swatch { height: 12px; margin-top: calc((1lh - 12px) / 2); border-radius: 50%; }
 .dots-swatch.dots-ring { border: 2px solid var(--gold); }
 .guess { margin-block: 36px; padding: clamp(16px, 4vw, 28px); border: 1px solid var(--line-strong); background: var(--panel); }
