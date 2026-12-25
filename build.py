@@ -201,7 +201,7 @@ NUMBER_WORDS = re.compile(r'\b(?:zero|nobody|one|single|two|three|four|five|six|
 
 OWNER_RHETORIC = frozenset(('one sentence', 'one sport', 'One sport', 'one country', 'every one of them',
                             'It represents our only realistic avenue to save our world from the pollution and destruction caused by the first 3 industrial revolutions.',
-                            "Just look at the latest paper by Anthropic on what they expect AI's progress in terms of capabilities to be in 2027.",
+                            "Just look at the latest paper published by Anthropic on where AI's progress in terms of capabilities could be in 2027.",
                             'Superintelligence as early as Summer 2027.',
                             'the one Kennedy answered for space',
                             "within the next ten years. That's my forecast, not a fact yet",
