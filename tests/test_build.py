@@ -383,8 +383,8 @@ class BuildingBlockTests(SiteFixture):
         self.assertIn(('path', {'fill': 'url(#dots-1-ring)', 'd': 'M40 0h60v10h-60zM0 10h100v40h-100z'}),
                       markup.elements)
         self.assertEqual(sum(tag == 'circle' for tag, _ in markup.elements), 6)
-        self.assertIn('>Publisher Two 2023</a>', output)
-        self.assertIn('href="#src-one"', output.split('>4 units</span>', 1)[1].split('</li>', 1)[0])
+        self.assertTrue(all('source-chip-inline' in attrs['class'].split() for attrs, _ in markup.chips))
+        self.assertEqual([text for _, text in markup.chips], ['1', '1', '2', '1'] * 2)
         self.page = self.dots.replace('count="100"', 'count="101"') + SOURCES
         self.assertIn('viewBox="0 0 100 110"', self.output())
 
@@ -420,6 +420,7 @@ class BuildingBlockTests(SiteFixture):
         self.assertIn('hidden', controls)
         self.assertEqual((float(controls['data-start']), controls['data-suffix'], controls['data-answer']),
                          (15, ' litres', '4 units'))
+        self.assertEqual(controls['data-suffix-one'], ' litres')
         self.assertNotIn('15', markup.text)
         self.assertIn('How much?', markup.text)
         self.assertIn('The answer is 4 units', markup.text)
@@ -428,7 +429,10 @@ class BuildingBlockTests(SiteFixture):
         self.assertIn(('input', {'id': 'estimate-range', 'type': 'range', 'aria-describedby': 'estimate-hint'}),
                       markup.elements)
         self.page = self.guess.replace('scale="linear"', 'scale="log"').replace('min="0"', 'min="1"').replace(' step="0.5"', '') + SOURCES
-        self.assertIn('data-scale="log"', self.output())
+        self.page = self.page.replace('suffix=" litres"', 'suffix=" litres" suffix-one=" litre"')
+        output = self.output()
+        self.assertIn('data-scale="log"', output)
+        self.assertIn('data-suffix-one=" litre"', output)
 
     def test_guess_checks_the_fact_scale_and_range(self):
         for old, new, error in (('min="0"', 'min="50"', 'min < max'),
@@ -455,7 +459,7 @@ class BuildingBlockTests(SiteFixture):
         self.assertIn('>https://example.org/deal</a>', output)
         self.assertNotIn('Print this sheet', output)
         css = (build.ROOT / 'assets/site.css').read_text(encoding='utf-8')
-        self.assertRegex(css, r'@page deal\s*\{[^}]*size: A4;[^}]*margin: 14mm;')
+        self.assertRegex(css, r'@page deal\s*\{[^}]*size: A4;[^}]*margin: 14mm 14mm 15mm;')
         self.assertRegex(css, r'\.deal > li\s*\{[^}]*break-inside: avoid;')
 
 
@@ -515,7 +519,8 @@ class SharedLinkTests(SiteFixture):
 class ClaimTests(SiteFixture):
     def test_inline_chips_use_source_list_positions_and_named_chips_keep_the_label(self):
         self.sources['one']['short'] = 'Research'
-        self.page = (SOURCES + '<p><x-fact id="first"/> <x-src id="two" fact="second"/></p>'
+        self.page = (SOURCES + '<p><x-fact id="first"/> <x-src id="one" fact="third"/> '
+                     '<x-src id="two" fact="second"/>.</p>'
                      '<x-result title="Result" stage="research" source="one" fact="first">'
                      '<p>Details.</p></x-result>')
         markup = MarkupCollector(self.output())
@@ -524,6 +529,7 @@ class ClaimTests(SiteFixture):
         self.assertEqual([attrs.get('aria-label') for attrs, _ in markup.chips],
                          ['Source 1: Research 2024', 'Source 2: Publisher Two 2023', None])
         self.assertTrue(all('style' not in attrs for attrs, _ in markup.chips))
+        self.assertEqual(markup.chips[0][0]['data-related-facts'], 'third')
         ids = [attrs['id'] for _, attrs in markup.elements if 'id' in attrs]
         for attrs, _ in markup.chips:
             self.assertEqual(attrs['href'], '#src-' + attrs['data-src'])

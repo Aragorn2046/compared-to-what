@@ -41,7 +41,7 @@ Set `share_title` and `share_description` on a page to customise its link previe
 | `x-stat` | Fact tile with a `label` and optional `note`. Use `label-fact`, `label-period` or `note-fact` for sourced figures. |
 | `x-bars` / `x-bar` | Linear chart with `title`, `unit` and optional `caption`. Each row has a `fact`, `label` and optional `label-period` and `tone` (`gold` or `muted`). |
 | `x-dots` | Dot chart with quantitative `whole`, `part` and optional `sub` facts in the same unit. Set `count` to 10–1000 and `columns` to 10–50. The `whole-fact`, `part-fact` and optional `sub-fact` supply legend text. The first whole number in each part or sub label must be its rounded dot count. |
-| `x-guess` | Guess with `id`, `question`, `hint`, answer `fact`, `min`, `max`, `start` and optional `suffix`. Use `scale="linear"` with a positive `step`, or `scale="log"` with a positive minimum. The body holds the answer. |
+| `x-guess` | Guess with `id`, `question`, `hint`, answer `fact`, `min`, `max`, `start` and optional `suffix` and `suffix-one`. Use `suffix-one` when the displayed guess is 1. Use `scale="linear"` with a positive `step`, or `scale="log"` with a positive minimum. The body holds the answer. |
 | `x-include` | Insert a regular file from `content/shared/`. Use its filename without `.html` as `name`. Shared fragments cannot include another fragment. |
 | `x-ratio` | Divide fact `a` by fact `b`. Use optional `text` and `capitalise`. |
 | `x-quote` | Supply `cite`, `date`, `source`, `fact` and `date-fact`. Include the entire registered passage. The fact sets the label and cuts appear as `[...]`. A dash or minus sign directly before a number stops the build. |
@@ -50,7 +50,7 @@ Set `share_title` and `share_description` on a page to customise its link previe
 | `x-timeline` / `x-event` | Events with `year`, `title` and `fact`. Use `title-fact` to source a title. |
 | `x-cycle` / `x-step` | A titled cycle with three to five titled steps and an optional caption. |
 | `x-limit` | Titled caveat. |
-| `x-src` / `x-sources` | Add a source chip with `id` and `fact`. Inline chips show the source's position in the page's ordered list. Add one list per page with sources. |
+| `x-src` / `x-sources` | Add a source chip with `id` and `fact`. Inline chips, including those in dots, stats, bars and ratios, show the source's position in the page's ordered list. A chip shared by several facts opens their evidence together. Add one list per page with sources. |
 | `x-changelog` / `x-change` | Rows with `date`, `item`, `before` and a `now` attribute or body. Keep historical Before text in `content/correction-history.json`. |
 | `x-cta` | Closing container with up to two linked buttons. |
 | `x-rhetoric` | Approved exact owner phrases that use numbers rhetorically. |
