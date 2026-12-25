@@ -116,6 +116,7 @@ button.button { cursor: pointer; }
 .guess-controls output { color: var(--gold-light); }
 .guess-controls p { margin: 8px 0 0; color: var(--muted); }
 .guess-controls input { display: block; width: 100%; min-height: 44px; margin: 8px 0; accent-color: var(--gold); }
+.guess-answer :is(.dots, .chart, .stats-grid, .ratio) { margin-block: 32px; }
 .guess-answer > :last-child { margin-bottom: 0; }
 .guess-result { margin-bottom: 24px; border-bottom: 1px solid var(--line-strong); }
 .guess-result p { margin-bottom: 8px; }
@@ -209,6 +210,7 @@ ol.deal { margin: 24px 0; padding: 0; list-style: none; }
 .sheet-sign { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 36px; }
 .sheet-sign > * { padding-top: 4px; border-top: 1px solid currentColor; }
 .print-only { display: none; }
+@media screen { .sheet-source { margin-top: 24px; } }
 @media (min-width: 760px) { ol.deal { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 900px) {
   .doors { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
@@ -272,8 +274,8 @@ ol.deal { margin: 24px 0; padding: 0; list-style: none; }
   .changelog table, .changelog tbody, .changelog tr, .changelog td { display: block; width: 100%; }
   .changelog thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .changelog tr { margin-bottom: 16px; padding: 8px 16px; border: 1px solid var(--line-strong); background: var(--panel); }
-  .changelog td { display: grid; grid-template-columns: minmax(70px, .7fr) minmax(0, 2fr); gap: 12px; padding: 10px 0; }
-  .changelog td::before { content: attr(data-label); color: var(--muted); font: 500 11px/1.5 var(--mono); text-transform: uppercase; }
+  .changelog td { padding: 10px 0; }
+  .changelog td::before { display: block; content: attr(data-label); color: var(--muted); font: 500 11px/1.5 var(--mono); text-transform: uppercase; }
   .changelog td:last-child { border-bottom: 0; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }

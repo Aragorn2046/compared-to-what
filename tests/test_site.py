@@ -146,6 +146,15 @@ class ChartStyleTests(unittest.TestCase):
         for body in bars:
             self.assertNotRegex(body, r'(?:^|;)\s*min-width\s*:')
 
+    def test_changelog_cells_do_not_use_grid_or_flex(self):
+        css = (build.ROOT / 'assets/site.css').read_text(encoding='utf-8')
+        rules = re.findall(r'([^{}]+)\{([^{}]*)\}', css)
+        cells = [body for selectors, body in rules
+                 if any(re.fullmatch(r'\.changelog\s+td', selector.strip()) for selector in selectors.split(','))]
+        self.assertTrue(cells)
+        for body in cells:
+            self.assertNotRegex(body, r'(?:^|;)\s*display\s*:\s*(?:grid|flex)\b')
+
 
     def test_one_scroll_offset_per_layout_clears_the_sticky_header(self):
         css = (build.ROOT / 'assets/site.css').read_text(encoding='utf-8')
