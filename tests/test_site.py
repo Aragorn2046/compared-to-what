@@ -17,7 +17,7 @@ PAGES = ('index.html', 'corrections.html')
 
 OWNER_SENTENCES = (
     "AI currently already helps design chips, control data-centre cooling and improve AI training, but soon it will completely autonomously do all of those things, better than any human can. Just look at the latest paper published by Anthropic on where AI's progress in terms of capabilities could be in 2027. Superintelligence as early as Summer 2027. Agents with autonomous working horizons that are practically infinite.",
-    'In that paper, whose authors write in their own name and not for Anthropic, 69% of the modelled cases reach a level that its authors call plausibly beyond even the best human experts by the end of 2028 if AI is not slowed down, and its baseline cases get there between June 2027 and September 2028. Those are model runs, not odds.',
+    'In that paper, whose authors give their own views and not necessarily those of Anthropic, 69% of the modelled cases reach a level that its authors call plausibly beyond even the best human experts by the end of 2028 if AI is not slowed down, and its baseline cases get there between June 2027 and September 2028. Those are model runs, not odds.',
     'What the record shows is that the thing people feared most turned out to be one of the safest ways we have to make power, and that it took forty years to find our way back.',
     "it'll take us another forty years to get back to where we could have been. Forty years of cures we didn't find and problems we didn't solve.",
     'Whenever people complain about the electricity AI needs, they leave one thing out of the calculation: what that demand is building.',
