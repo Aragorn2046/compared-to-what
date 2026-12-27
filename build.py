@@ -1031,9 +1031,13 @@ class PageRenderer:
             elif 'data-fact' in attrs:
                 fail(self.path, line, 'data-fact requires its data-src')
             attributes = ''.join(f' {name}="{esc_attr(value)}"' for name, value in attrs.items())
-            out.add(f'<{tag}{attributes}>', line)
+            start, end = f'<{tag}{attributes}>', node.end
+            if tag == 'a' and attrs.get('href', '').lower().startswith('mailto:'):
+                start = '<!--email_off-->' + start
+                end += '<!--/email_off-->'
+            out.add(start, line)
             self.render_children(node, out)
-            out.add(node.end, line)
+            out.add(end, line)
             return
         def attr(name):
             return require(attrs, name, self.path, line)

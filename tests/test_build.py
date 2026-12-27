@@ -167,6 +167,20 @@ class MarkupSafetyTests(SiteFixture):
                     with self.assertRaisesRegex(build.BuildError, error):
                         build.validate_mailto(href, 'page.html', 2)
 
+    def test_mailto_links_are_wrapped_for_cloudflare(self):
+        mailto = '<a class="button" href="mailto:?subject=Share&amp;body=Text">Share</a>'
+        normal = '<a class="button" href="corrections">Corrections</a>'
+        row = f'<div class="deal-actions">{normal}{mailto}</div>'
+        expected = row.replace(mailto, f'<!--email_off-->{mailto}<!--/email_off-->')
+        self.write('content/shared/share.html', row)
+        for origin, markup in (('page', row), ('shared', '<x-include name="share"/>')):
+            with self.subTest(origin=origin):
+                self.page = markup
+                output = self.output()
+                self.assertIn(expected, output)
+                self.assertEqual(output.count('<!--email_off-->'), 1)
+                self.assertEqual(output.count('<!--/email_off-->'), 1)
+
     def test_html_escaping(self):
         self.facts['first'].update(display='100 < 200 & "quoted"', scope='<Scope & group>',
                                    quote='Exact <sentence> & "quoted".')
