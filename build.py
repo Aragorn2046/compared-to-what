@@ -19,6 +19,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from decimal import Decimal
 from fractions import Fraction
+from hashlib import sha256
 from html.parser import HTMLParser
 from stat import S_ISDIR, S_ISLNK, S_ISREG
 from pathlib import Path
@@ -53,6 +54,7 @@ CUSTOM_ATTRS = {
     'x-include': {'name'},
     'x-dots': {'whole', 'part', 'sub', 'count', 'whole-label', 'part-label', 'sub-label', 'columns'},
     'x-guess': {'id', 'question', 'hint', 'fact', 'min', 'max', 'start', 'step', 'scale', 'suffix', 'suffix-one'},
+    'x-picks': {'id', 'labelledby', 'options', 'suffix', 'verdicts', 'fact', 'before', 'after', 'whole'},
 }
 BLOCK_TAGS = frozenset('article aside blockquote caption dd details div dl dt figcaption figure h1 h2 h3 h4 h5 h6 hr li ol p section summary table tbody td tfoot th thead tr ul'.split())
 KNOWN_CUSTOM = CUSTOM_ATTRS.keys()
@@ -61,6 +63,7 @@ MAX_LINE_BYTES = 12000
 SOFT_LINE_BYTES = 1500
 IDENTIFIER = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]*$')
 VIDEO_ID = re.compile(r'^[A-Za-z0-9_-]{11}$')
+PICK_OPTION = re.compile(r'[0-9]+(?:\.[0-9]+)?')
 FORBIDDEN = ''.join(('speakers', 'academy'))
 
 
@@ -364,6 +367,19 @@ def check_figure_free(text, path, field, line=1):
         fail(path, line, f'{field} must contain no figures')
 
 
+def picks_cells(value):
+    full = int(value)
+    partial = (value - full) * 30
+    heights = ['30'] * full
+    if partial:
+        heights.append(f'{partial:f}')
+    cells = []
+    for index, height in enumerate(heights):
+        column, row = divmod(index, 5)
+        cells.append(f'M{1 + column * 20} {1 + row * 32}h18v{height}h-18Z')
+    return ''.join(cells)
+
+
 def share_image_size(root, image):
     site_path = 'content/site.json'
     parts = image.split('/') if isinstance(image, str) else []
@@ -505,6 +521,7 @@ class Emitter:
         self.line_has_content = False
         self.line_bytes = 0
         self.last_char = ''
+        self.picks_numbers = {}
 
     def add(self, text, line, original=False, path=None):
         if not text:
@@ -1006,6 +1023,94 @@ class PageRenderer:
                 f'<input id="{guess_id}-range" type="range" aria-describedby="{guess_id}-hint">\n'
                 '<button class="button" type="button">Show me</button></div><div class="guess-answer">')
 
+    def picks_html(self, node, out):
+        def check_children(parent):
+            for child in parent.children:
+                if isinstance(child, Node):
+                    if child.tag in ('x-picks', 'x-guess'):
+                        fail(child.path, child.line, f'nested {child.tag} is not allowed inside x-picks')
+                    check_children(child)
+
+        check_children(node)
+        attrs, line, path = node.attrs, node.line, node.path
+        picks_id = identifier(require(attrs, 'id', path, line), path, line, 'picks')
+        labelledby = identifier(require(attrs, 'labelledby', path, line), path, line, 'picks labelledby')
+        options = require(attrs, 'options', path, line).split('|')
+        suffix = require(attrs, 'suffix', path, line)
+        verdicts = require(attrs, 'verdicts', path, line).split('|')
+        before, after, whole = (require(attrs, key, path, line) for key in ('before', 'after', 'whole'))
+        if not 2 <= len(options) <= 4:
+            fail(path, line, 'picks needs two to four options')
+        if any(not PICK_OPTION.fullmatch(option) for option in options):
+            fail(path, line, 'picks options must be plain non-negative numbers')
+        if len(verdicts) != len(options) or any(not verdict.strip() for verdict in verdicts):
+            fail(path, line, 'picks needs one verdict per option')
+        values = [Decimal(option) for option in options]
+        if any(value > 100 for value in values):
+            fail(path, line, 'picks options must be at most 100')
+        fact_id = require(attrs, 'fact', path, line)
+        fact = self.fact(fact_id, line)
+        display = fact['display']
+        display_error = 'picks fact display must contain exactly one plain decimal followed by the suffix'
+        numbers = list(NUMBER_TOKEN.finditer(display))
+        if len(numbers) != 1 or not re.fullmatch(r'(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)', numbers[0][0]):
+            fail(path, line, display_error)
+        token = numbers[0]
+        end = token.end() + len(suffix)
+        rest = display[:token.start()] + ' ' + display[token.end():]
+        if display[token.end():end] != suffix or any(char.isnumeric() for char in rest) or NUMBER_WORDS.search(rest):
+            fail(path, line, display_error)
+        truth = Decimal(token[0])
+        if not 0 < truth <= 100:
+            fail(path, line, 'picks truth must be positive and at most 100')
+        if any(value < truth for value in values):
+            fail(path, line, 'picks options cannot be below the truth')
+        right = values.index(min(values)) + 1
+        labels = [option + suffix for option in options]
+        controls, results, paths, legend, ratio_lines = [], [], [], [], set()
+        for index, (option, value, label, verdict) in enumerate(zip(options, values, labels, verdicts), 1):
+            option_id = f'{picks_id}-{index}'
+            controls.append(f'<input type="radio" name="{picks_id}" id="{option_id}" value="{option}">'
+                            f'<label for="{option_id}" data-nonclaim="picks-option">{esc(label)}</label>\n')
+            pick_label = f'<span data-nonclaim="picks-option">{esc(label)}</span>'
+            tone, mark = ('picks-right', '✓') if index == right else ('picks-wrong', '✕')
+            line_end = ' Good eye.'
+            if index != right:
+                ratio = int(Fraction(value) / Fraction(truth) + Fraction(1, 2))
+                if ratio < 2:
+                    fail(path, line, f'picks ratio for {label} must round to at least 2')
+                ratio_line = f'about {ratio} times too much'
+                ratio_lines.add(ratio_line)
+                line_end = f' That\'s <strong data-nonclaim="picks-ratio">{ratio_line}</strong>.'
+            results.append(f'<div class="picks-verdict {tone}" data-pick="{index}">'
+                           f'<p class="picks-call"><span class="picks-mark" aria-hidden="true">{mark}</span>'
+                           f'<span>{esc(verdict)}</span></p>'
+                           f'<p class="picks-line">You guessed {pick_label}.{line_end}</p></div>\n')
+            paths.append(f'<path class="picks-guess {tone}" data-pick="{index}" d="{picks_cells(value)}"/>\n')
+            legend.append(f'<span class="picks-guess-key {tone}" data-pick="{index}">Your guess: {pick_label}</span>\n')
+        out.picks_numbers[picks_id] = {'picks-option': set(labels), 'picks-ratio': ratio_lines}
+        source_id = fact['source']
+        fact_html = (f'<span class="picks-display" data-src="{esc_attr(source_id)}" data-fact="{esc_attr(fact_id)}" '
+                     f'data-proof="picks-display">{esc(display[:token.start()])}'
+                     f'<span class="picks-number">{esc(display[token.start():end])}</span>{esc(display[end:])}</span>')
+        chips = self.chips(self.fact_ids(fact_id), line)
+        after = after.strip()
+        if not after.endswith(('.', '!', '?')):
+            after += '.'
+        return (f'<div class="picks" id="{picks_id}" role="radiogroup" aria-labelledby="{labelledby}">\n'
+                f'<div class="picks-options">{"".join(controls)}</div>\n'
+                '<div class="picks-live" aria-live="polite"><div class="picks-answer">\n'
+                f'<div class="picks-summary">{"".join(results)}'
+                f'<p class="picks-truth"><span class="picks-before">{esc(before.strip())} </span>{fact_html}'
+                f'<span class="picks-after"> {esc(after)}{chips}</span></p></div>\n'
+                '<div class="picks-detail"><figure class="picks-figure">\n'
+                '<svg class="picks-grid" aria-hidden="true" viewBox="0 0 400 160" preserveAspectRatio="none">\n'
+                f'<path class="picks-base" d="{picks_cells(Decimal(100))}"/>\n'
+                f'{"".join(paths)}<path class="picks-real" d="{picks_cells(truth)}"/></svg>\n'
+                f'<figcaption class="picks-legend">{"".join(legend)}'
+                '<span class="picks-real-key">The real share</span> '
+                f'<span class="picks-whole">{esc(whole)}</span></figcaption></figure>\n')
+
     def render(self, node, out):
         previous = self.path
         self.path = out.path = node.path
@@ -1060,6 +1165,8 @@ class PageRenderer:
             add(self.dots_html(node))
         elif tag == 'x-guess':
             wrap(self.guess_html(node), '</div></section>')
+        elif tag == 'x-picks':
+            wrap(self.picks_html(node, out), '</div></div></div>\n<p class="picks-again">Guess again</p></div>')
         elif tag == 'x-stat':
             fact = self.fact(attr('fact'), line)
             label = attr('label')
@@ -1476,12 +1583,28 @@ class BodyLint(HTMLParser):
                         [item[0] if isinstance(item, tuple) else None for item in child['children']] != [bracket]):
                     fail(path, line, 'invalid inline citation brackets')
             children = children[1:-1]
+        if proof == 'picks-display':
+            elements = [child for child in children if isinstance(child, dict)]
+            if (tag != 'span' or classes != ['picks-display'] or len(elements) != 1
+                    or elements[0]['tag'] != 'span' or elements[0]['attrs'] != {'class': 'picks-number'}
+                    or any(isinstance(part, dict) for part in elements[0]['children'])):
+                fail(path, line, 'invalid picks display proof')
+            children = [part for child in children for part in
+                        (child['children'] if isinstance(child, dict) else [child])]
         if any(isinstance(child, dict) for child in children):
             if 'data-nonclaim' in attrs or 'data-proof' in attrs:
                 fail(path, line, 'nonclaim and generated proof must contain text only')
             return False
         value = ''.join(child[0] for child in children)
         if marker is not None:
+            if marker in ('picks-option', 'picks-ratio'):
+                picks_id = next((parent['attrs'].get('id') for parent in reversed(parents)
+                                 if parent['attrs'].get('class') == 'picks'), None)
+                numbers = self.emitter.picks_numbers.get(picks_id, {}).get(marker, ())
+                tags = ('label', 'span') if marker == 'picks-option' else ('strong',)
+                if tag not in tags or value not in numbers:
+                    fail(path, line, f'invalid nonclaim marker {marker!r}')
+                return True
             if marker == 'cycle-step':
                 valid = (('cycle-number' in classes and re.fullmatch(r'[1-5]', value)) or
                          ('cycle-return-number' in classes and value == 'one'))
@@ -1530,7 +1653,7 @@ class BodyLint(HTMLParser):
         year = source['publication_year']
         date = source['date'] if year is not None else 'undated'
         expected = {
-            None: [fact['display']], 'display': [fact['display']],
+            None: [fact['display']], 'display': [fact['display']], 'picks-display': [fact['display']],
             'scope': [fact['scope']],
             'evidence': [show_cuts(fact['quote'])] if fact.get('quote') else [],
             'locator': [fact.get('evidence_locator')], 'publisher': [source['publisher']],
@@ -1593,7 +1716,7 @@ class BodyLint(HTMLParser):
                 fail(path, line, f'untagged number: {text.strip()!r}')
             pieces.clear()
 
-        def visit(node, parents):
+        def visit(node, parents, proof_owner=None):
             tag = node['tag']
             if tag in ('script', 'style'):
                 return
@@ -1607,11 +1730,13 @@ class BodyLint(HTMLParser):
             if is_block:
                 flush()
             authorised = self.authorised_leaf(node, parents)
+            owner = id(node) if authorised else proof_owner
+            child_owner = owner if node['attrs'].get('data-proof') == 'picks-display' else None
             for child in node['children']:
                 if isinstance(child, dict):
-                    visit(child, parents + [node])
+                    visit(child, parents + [node], child_owner)
                 else:
-                    pieces.append((child[0], child[1], id(node) if authorised else None))
+                    pieces.append((child[0], child[1], owner))
             if is_block:
                 flush()
         visit(self.root, [])
@@ -1626,7 +1751,7 @@ def page_path(slug):
     return '' if slug == 'index' else slug
 
 
-def site_shell(data, page, body):
+def site_shell(data, page, body, asset_urls):
     site = data.site
     base = site['base_url'].rstrip('/') + '/'
     path = page_path(page['slug'])
@@ -1700,9 +1825,9 @@ def site_shell(data, page, body):
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Kode+Mono:wght@400;500&amp;family=Manrope:wght@400;500;600;700&amp;family=Montserrat:wght@700&amp;display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/site.css">
+  <link rel="stylesheet" href="{asset_urls['site.css']}">
   <script type="application/ld+json">{json_ld}</script>
-  <script src="assets/site.js" defer></script>
+  <script src="{asset_urls['site.js']}" defer></script>
 </head>
 <body class="page-{esc_attr(page['slug'])}">
 <a class="skip-link" href="#main">Skip to content</a>
@@ -1733,11 +1858,17 @@ def build(root=ROOT, output_dir=None, strict=False):
     if any(stage.iterdir()):
         fail(stage, 1, 'staging folder must be empty')
     data = Data(root)
+    copy_static_files(root, stage, ('assets',))
+    asset_urls = {}
+    for asset in ('site.css', 'site.js'):
+        url = f'assets/{asset}'
+        path = stage / url
+        asset_urls[asset] = f'{url}?v={sha256(path.read_bytes()).hexdigest()[:10]}' if path.is_file() else url
     all_facts, all_sources, quantities = set(), set(), set()
     files, origins = {}, {}
     for page in data.site['pages']:
         path, renderer, emitter = render_page(data, page)
-        rendered = site_shell(data, page, emitter.finish())
+        rendered = site_shell(data, page, emitter.finish(), asset_urls)
         lint = BodyLint(path, emitter, data, rendered)
         lint.finish()
         check_line_lengths(rendered, 'content/site.json', emitter)
@@ -1750,7 +1881,7 @@ def build(root=ROOT, output_dir=None, strict=False):
         if 'value' in fact and key not in quantities:
             fail('content/facts.json', data.key_line('facts.json', key),
                  f'fact {key!r} may have a value and unit only for a bar or ratio or a dots figure')
-    copy_static_files(root, stage)
+    copy_static_files(root, stage, (name for name in STATIC_FILES if name != 'assets'))
     for filename, contents in files.items():
         if (stage / filename).exists():
             fail(filename, 1, 'generated page conflicts with a static file')
@@ -2014,8 +2145,8 @@ def regular_files(path):
         fail(path, 1, 'expected a regular file')
 
 
-def copy_static_files(root, stage):
-    for name in STATIC_FILES:
+def copy_static_files(root, stage, names):
+    for name in names:
         source = root / name
         for path in regular_files(source):
             in_assets = path != source

@@ -2,13 +2,16 @@
 import contextlib
 import datetime
 import fcntl
+import hashlib
 import html
 import io
 import json
+import re
 import struct
 import tempfile
 import unittest
 import zlib
+from decimal import Decimal
 from html.parser import HTMLParser
 from pathlib import Path
 from unittest import mock
@@ -374,6 +377,15 @@ class BuildingBlockTests(SiteFixture):
     guess = ('<x-guess id="estimate" question="How much?" hint="Think about the scale." '
              'fact="second" min="0" max="50" start="15" step="0.5" scale="linear" suffix=" litres">'
              '<p id="answer">The answer is <x-fact id="second"/>.</p></x-guess>')
+    picks = ('<x-picks id="pick-share" labelledby="hook" options="2|10|25|50" suffix="%" '
+             'verdicts="Good eye.|Lower &amp; try &lt;again&gt;.|Much lower.|Not even close." fact="share" '
+             'before="All the data centres on Earth really use" after="of the world\'s electricity" '
+             'whole="The whole block is all the electricity in the world.">'
+             '<p class="picks-more">For context, this other amount is <x-fact id="second"/>.</p></x-picks>')
+
+    def setUp(self):
+        super().setUp()
+        self.facts['share'] = dict(self.facts['second'], display='about 1.7%')
 
     def test_include_renders_shared_markup_and_uses_its_sources(self):
         self.page = '<p>Before <x-include name="deal"/> after.</p>' + SOURCES
@@ -531,6 +543,106 @@ class BuildingBlockTests(SiteFixture):
                 self.assert_page_error(
                     self.guess.replace('<p id="answer">The answer is <x-fact id="second"/>.</p>', body),
                     'guess body must show its answer fact')
+
+    def test_picks_renders_radios_verdicts_answer_and_legend(self):
+        self.page = '<h1 id="hook">How much?</h1>' + self.picks + SOURCES
+        output = self.main_content(self.output())
+        markup = MarkupCollector(output)
+        self.assertIn(('div', {'class': 'picks', 'id': 'pick-share', 'role': 'radiogroup',
+                               'aria-labelledby': 'hook'}), markup.elements)
+        self.assertIn(('div', {'class': 'picks-live', 'aria-live': 'polite'}), markup.elements)
+        self.assertEqual([attrs for tag, attrs in markup.elements if tag == 'input'], [
+            {'type': 'radio', 'name': 'pick-share', 'id': f'pick-share-{index}', 'value': value}
+            for index, value in enumerate(('2', '10', '25', '50'), 1)
+        ])
+        self.assertEqual([attrs['for'] for tag, attrs in markup.elements if tag == 'label'],
+                         [f'pick-share-{n}' for n in range(1, 5)])
+        self.assertIn('Lower &amp; try &lt;again&gt;.', output)
+        self.assertIn('You guessed 2%. Good eye.', markup.text)
+        for option, ratio in ((10, 6), (25, 15), (50, 29)):
+            self.assertIn(f"You guessed {option}%. That's about {ratio} times too much.", markup.text)
+            self.assertIn(f'Your guess: {option}%', markup.text)
+        self.assertIn("All the data centres on Earth really use about 1.7% of the world's electricity.",
+                      markup.text)
+        self.assertIn('The real share', markup.text)
+        self.assertIn('The whole block is all the electricity in the world.', markup.text)
+        self.assertIn('For context, this other amount is 4 units', markup.text)
+        self.assertIn('Guess again', markup.text)
+        self.assertTrue(any(attrs['data-fact'] == 'share' for attrs, _ in markup.chips))
+
+    def test_picks_chooses_the_closest_option(self):
+        self.page = self.picks.replace('2|10|25|50', '25|10|2|50') + SOURCES
+        markup = MarkupCollector(self.main_content(self.output()))
+        verdicts = [attrs for tag, attrs in markup.elements if 'picks-verdict' in attrs.get('class', '').split()]
+        self.assertEqual([attrs['data-pick'] for attrs in verdicts if 'picks-right' in attrs['class']], ['3'])
+        self.assertEqual(markup.text.count('times too much'), 3)
+
+    def test_picks_draws_equal_cells_column_by_column_and_the_exact_truth_area(self):
+        self.page = self.picks + SOURCES
+        markup = MarkupCollector(self.main_content(self.output()))
+        svg, = [attrs for tag, attrs in markup.elements if tag == 'svg']
+        self.assertEqual(svg['viewbox'], '0 0 400 160')
+        self.assertEqual(svg['aria-hidden'], 'true')
+        paths = [attrs['d'] for tag, attrs in markup.elements if tag == 'path']
+        self.assertEqual(len(paths), 6)
+        cells = [path.split('Z')[:-1] for path in paths]
+        self.assertEqual([len(path) for path in cells], [100, 2, 10, 25, 50, 2])
+        self.assertEqual(cells[0][:6], ['M1 1h18v30h-18', 'M1 33h18v30h-18', 'M1 65h18v30h-18',
+                                       'M1 97h18v30h-18', 'M1 129h18v30h-18', 'M21 1h18v30h-18'])
+        for guess in cells[1:-1]:
+            self.assertEqual(guess, cells[0][:len(guess)])
+        full, partial = cells[-1]
+        self.assertEqual(full, cells[0][0])
+        self.assertTrue(partial.startswith('M1 33h18v'))
+        self.assertEqual((Decimal(30) + Decimal(partial.removeprefix('M1 33h18v').removesuffix('h-18'))) / 30,
+                         Decimal('1.7'))
+
+    def test_picks_needs_one_verdict_per_option(self):
+        for verdicts in ('Good eye.', 'Good eye.||Much lower.|Not even close.'):
+            with self.subTest(verdicts=verdicts):
+                markup = re.sub(r'verdicts="[^"]*"', f'verdicts="{verdicts}"', self.picks)
+                self.assert_page_error(markup, 'picks needs one verdict per option')
+
+    def test_picks_checks_its_fact_display(self):
+        self.assert_page_error(self.picks.replace('fact="share"', 'fact="unknown"'), 'unknown fact id')
+        invalid_display = 'picks fact display must contain exactly one plain decimal followed by the suffix'
+        for display, error in (('about half', invalid_display), ('about 1.7% or 2%', invalid_display),
+                               ('about 1,7%', invalid_display), ('about 1.7 units', invalid_display),
+                               ('about 0%', 'picks truth must be positive and at most 100')):
+            with self.subTest(display=display):
+                self.facts['share']['display'] = display
+                self.assert_page_error(self.picks, error)
+
+    def test_picks_rejects_below_truth_and_small_wrong_ratios(self):
+        self.assert_page_error(self.picks.replace('2|10|25|50', '1|10|25|50'), 'below the truth')
+        self.assert_page_error(self.picks.replace('2|10|25|50', '2|2.1|25|50'), 'round.*at least 2')
+
+    def test_picks_needs_before_after_and_whole(self):
+        for attr in ('before', 'after', 'whole'):
+            with self.subTest(attr=attr):
+                self.assert_page_error(re.sub(rf' {attr}="[^"]*"', '', self.picks), f"missing '{attr}' attribute")
+
+    def test_picks_does_not_exempt_authored_numbers(self):
+        for snippet in ('<p>Costs 42.</p>', '<div class="picks-options"><span>25%</span></div>',
+                        '<p class="picks-line">That is about 15 times too much.</p>'):
+            with self.subTest(snippet=snippet):
+                self.assert_page_error(self.picks.replace('</x-picks>', snippet + '</x-picks>'), 'untagged number')
+        self.assert_page_error(self.picks.replace('Good eye.', 'Exactly 2%.'), 'untagged number')
+
+    def test_picks_checks_the_option_count_and_numbers(self):
+        for options, error in (('2', 'two to four options'), ('2|5|10|25|50', 'two to four options'),
+                               ('2|many|25|50', 'plain non-negative numbers'),
+                               ('2|-2|25|50', 'plain non-negative numbers'),
+                               ('2|10|25|101', 'at most 100')):
+            with self.subTest(options=options):
+                self.assert_page_error(self.picks.replace('2|10|25|50', options), error)
+
+    def test_picks_rejects_nested_controls_and_duplicate_ids(self):
+        for tag, nested in (('x-picks', self.picks), ('x-guess', self.guess)):
+            with self.subTest(tag=tag):
+                markup = self.picks.replace('</x-picks>', f'<div>{nested}</div></x-picks>')
+                self.assert_page_error(markup, f'nested {tag} is not allowed inside x-picks')
+        self.assert_page_error(self.picks + self.picks, "duplicate id 'pick-share'")
 
     def test_deal_sheet_has_print_brand_and_canonical_address(self):
         self.site['pages'].append({'slug': 'deal', 'file': 'deal.html', 'title': 'The deal', 'nav_label': 'Deal'})
@@ -1127,6 +1239,31 @@ class DistTests(SiteFixture):
         messages = io.StringIO()
         with contextlib.redirect_stderr(messages), contextlib.redirect_stdout(messages):
             return build.main(list(args)), messages.getvalue()
+
+    def test_asset_versions_match_file_bytes(self):
+        css = self.root / 'assets/site.css'
+        js = self.root / 'assets/site.js'
+        css.write_bytes(b'body {}\r\n')
+        js.write_bytes(b'"use strict";\r\n')
+        css_key = hashlib.sha256(css.read_bytes()).hexdigest()[:10]
+        js_key = hashlib.sha256(js.read_bytes()).hexdigest()[:10]
+        output = self.output()
+        self.assertIn(f'<link rel="stylesheet" href="assets/site.css?v={css_key}">', output)
+        self.assertIn(f'<script src="assets/site.js?v={js_key}" defer>', output)
+
+    def test_stylesheet_change_only_updates_its_own_version(self):
+        css = self.root / 'assets/site.css'
+        old_key = hashlib.sha256(css.read_bytes()).hexdigest()[:10]
+        js_key = hashlib.sha256((self.root / 'assets/site.js').read_bytes()).hexdigest()[:10]
+        before = self.output()
+        css.write_bytes(b'body { color: black; }')
+        new_key = hashlib.sha256(css.read_bytes()).hexdigest()[:10]
+        after = self.output()
+        self.assertIn(f'href="assets/site.css?v={old_key}"', before)
+        self.assertNotIn(f'href="assets/site.css?v={old_key}"', after)
+        self.assertIn(f'href="assets/site.css?v={new_key}"', after)
+        for output in (before, after):
+            self.assertIn(f'src="assets/site.js?v={js_key}"', output)
 
     def test_lint_and_build_reject_missing_stylesheet(self):
         self.assertEqual(self.cli('--lint', '--strict')[0], 0)
