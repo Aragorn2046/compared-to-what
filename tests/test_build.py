@@ -629,6 +629,22 @@ class BuildingBlockTests(SiteFixture):
                 self.assert_page_error(self.picks.replace('</x-picks>', snippet + '</x-picks>'), 'untagged number')
         self.assert_page_error(self.picks.replace('Good eye.', 'Exactly 2%.'), 'untagged number')
 
+    def test_lint_rejects_invalid_picks_nonclaim_markers(self):
+        self.page = '<h1 id="hook">How much?</h1>' + self.picks + SOURCES
+        original = build.PageRenderer.picks_html
+        option = '<span data-nonclaim="picks-option">2%</span>'
+        ratio = '<strong data-nonclaim="picks-ratio">about 6 times too much</strong>'
+        picks_start = '<div class="picks"'
+
+        for case, before, after in (('wrong ratio', ratio, ratio.replace('about 6', 'about 99')),
+                                    ('unknown option', option, option.replace('2%', '99%')),
+                                    ('outside picks', picks_start, option + picks_start)):
+            def changed(renderer, node, out):
+                return original(renderer, node, out).replace(before, after, 1)
+
+            with self.subTest(case=case), mock.patch.object(build.PageRenderer, 'picks_html', changed):
+                self.assert_error('invalid nonclaim marker')
+
     def test_picks_checks_the_option_count_and_numbers(self):
         for options, error in (('2', 'two to four options'), ('2|5|10|25|50', 'two to four options'),
                                ('2|many|25|50', 'plain non-negative numbers'),
