@@ -1048,6 +1048,8 @@ class PageRenderer:
         values = [Decimal(option) for option in options]
         if any(value > 100 for value in values):
             fail(path, line, 'picks options must be at most 100')
+        if any(left >= right for left, right in zip(values, values[1:])):
+            fail(path, line, 'picks options must be in strictly increasing order')
         fact_id = require(attrs, 'fact', path, line)
         fact = self.fact(fact_id, line)
         display = fact['display']
@@ -1065,7 +1067,6 @@ class PageRenderer:
             fail(path, line, 'picks truth must be positive and at most 100')
         if any(value < truth for value in values):
             fail(path, line, 'picks options cannot be below the truth')
-        right = values.index(min(values)) + 1
         labels = [option + suffix for option in options]
         controls, results, paths, legend, ratio_lines = [], [], [], [], set()
         for index, (option, value, label, verdict) in enumerate(zip(options, values, labels, verdicts), 1):
@@ -1073,12 +1074,16 @@ class PageRenderer:
             controls.append(f'<input type="radio" name="{picks_id}" id="{option_id}" value="{option}">'
                             f'<label for="{option_id}" data-nonclaim="picks-option">{esc(label)}</label>\n')
             pick_label = f'<span data-nonclaim="picks-option">{esc(label)}</span>'
-            tone, mark = ('picks-right', '✓') if index == right else ('picks-wrong', '✕')
-            line_end = ' Good eye.'
-            if index != right:
-                ratio = int(Fraction(value) / Fraction(truth) + Fraction(1, 2))
+            ratio = int(Fraction(value) / Fraction(truth) + Fraction(1, 2))
+            if index == 1:
+                if ratio != 1:
+                    fail(path, line, 'picks first option divided by the truth must round to 1')
+                tone, mark = 'picks-right', '✓'
+                line_end = ' Good eye.'
+            else:
                 if ratio < 2:
                     fail(path, line, f'picks ratio for {label} must round to at least 2')
+                tone, mark = 'picks-wrong', '✕'
                 ratio_line = f'about {ratio} times too much'
                 ratio_lines.add(ratio_line)
                 line_end = f' That\'s <strong data-nonclaim="picks-ratio">{ratio_line}</strong>.'

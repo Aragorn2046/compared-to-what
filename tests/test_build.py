@@ -570,12 +570,25 @@ class BuildingBlockTests(SiteFixture):
         self.assertIn('Guess again', markup.text)
         self.assertTrue(any(attrs['data-fact'] == 'share' for attrs, _ in markup.chips))
 
-    def test_picks_chooses_the_closest_option(self):
-        self.page = self.picks.replace('2|10|25|50', '25|10|2|50') + SOURCES
-        markup = MarkupCollector(self.main_content(self.output()))
-        verdicts = [attrs for tag, attrs in markup.elements if 'picks-verdict' in attrs.get('class', '').split()]
-        self.assertEqual([attrs['data-pick'] for attrs in verdicts if 'picks-right' in attrs['class']], ['3'])
-        self.assertEqual(markup.text.count('times too much'), 3)
+    def test_picks_requires_strictly_increasing_options(self):
+        for options in ('2|25|10|50', '2|10|10.0|50'):
+            with self.subTest(options=options):
+                self.assert_page_error(self.picks.replace('2|10|25|50', options), 'strictly increasing order')
+
+    def test_picks_requires_a_first_option_that_rounds_to_the_truth(self):
+        markup = self.picks.replace('2|10|25|50', '10|25|50').replace('|Not even close.', '')
+        self.assert_page_error(markup, 'first option divided by the truth must round to 1')
+
+    def test_picks_puts_the_first_verdict_and_check_mark_in_the_same_block(self):
+        self.page = self.picks.replace('Good eye.', "You're right.") + SOURCES
+        output = self.main_content(self.output())
+        blocks = re.findall(r'<div class="picks-verdict picks-right" data-pick="([^"]+)">(.*?)</div>',
+                            output, re.DOTALL)
+        self.assertEqual([pick for pick, _ in blocks], ['1'])
+        verdict = MarkupCollector(blocks[0][1]).text
+        self.assertIn('✓', verdict)
+        self.assertIn("You're right.", verdict)
+        self.assertIn('You guessed 2%. Good eye.', verdict)
 
     def test_picks_draws_equal_cells_column_by_column_and_the_exact_truth_area(self):
         self.page = self.picks + SOURCES
