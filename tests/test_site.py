@@ -29,7 +29,7 @@ OWNER_SENTENCES = (
     'recycling costs more than storage',
     'It represents our only realistic avenue to save our world from the pollution and destruction caused by the first 3 industrial revolutions.',
     "I expect we'll see small modular fusion reactors within the next ten years. That's my forecast, not a fact yet",
-    'The name is a provocation. Your worry is not',
+    'The name is a provocation. Your worry is not.',
 ) + DEAL_SENTENCES
 
 SETTLED_FACTS = (
