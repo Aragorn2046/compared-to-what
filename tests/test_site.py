@@ -53,7 +53,7 @@ REMOVED_TEXTS = (
 )
 
 
-# Section ids that the page before December 2026 linked to.
+# Section ids that earlier versions of the page used.
 OLD_BOOKMARKS = ('changelog', 'critics', 'criticisms', 'datacenters', 'deal', 'denominator', 'featured-source',
                  'kennedy', 'nuclear', 'resources', 'sources', 'update-2026', 'worries')
 
@@ -230,7 +230,7 @@ class RealSiteTests(unittest.TestCase):
                 self.assertEqual(page.attribute('a', 'aria-current', 'page', 'href'),
                                  [] if name == 'index.html' else [Path(name).stem])
                 links = [attrs['href'] for tag, attrs in page.elements if tag == 'a' and 'href' in attrs]
-                self.assertGreaterEqual(links.count('corrections'), 3)
+                self.assertEqual(links.count('corrections'), 5 if name == 'index.html' else 3)
                 self.assertIn('./', links)
                 self.assertNotIn('compared-to-what.itsmrmetaverse.com', self.files[name].casefold())
 
@@ -309,8 +309,12 @@ class RealSiteTests(unittest.TestCase):
 
 class RedirectTests(unittest.TestCase):
     def test_deal_addresses_redirect_to_the_home_page(self):
-        rules = (build.ROOT / '_redirects').read_text(encoding='utf-8').splitlines()
-        self.assertEqual(rules, ['/deal / 301', '/deal.html / 301'])
+        lines = (build.ROOT / '_redirects').read_text(encoding='utf-8').splitlines()
+        rules = [line.split() for line in lines]
+        for path in ('/deal', '/deal/', '/deal.html'):
+            with self.subTest(path=path):
+                matching_rules = [rule for rule in rules if rule and rule[0] == path]
+                self.assertEqual(matching_rules, [[path, '/', '301']])
 
     def test_old_address_sends_every_path_to_the_new_address(self):
         rules = (build.ROOT / 'redirect/_redirects').read_text(encoding='utf-8').splitlines()
