@@ -53,7 +53,7 @@ REMOVED_TEXTS = (
 )
 
 
-# Section ids that earlier versions of the page used.
+# Links that people shared before the rewrite must keep landing on a section.
 OLD_BOOKMARKS = ('changelog', 'critics', 'criticisms', 'datacenters', 'deal', 'denominator', 'featured-source',
                  'kennedy', 'nuclear', 'resources', 'sources', 'update-2026', 'worries')
 
@@ -315,6 +315,15 @@ class RedirectTests(unittest.TestCase):
             with self.subTest(path=path):
                 matching_rules = [rule for rule in rules if rule and rule[0] == path]
                 self.assertEqual(matching_rules, [[path, '/', '301']])
+
+    def test_deal_share_image_redirects_to_the_home_page_share_image(self):
+        path = '/assets/share-deal.png'
+        target = '/assets/share-guess.png'
+        lines = (build.ROOT / '_redirects').read_text(encoding='utf-8').splitlines()
+        rules = [line.split() for line in lines]
+        matching_rules = [rule for rule in rules if rule and rule[0] == path]
+        self.assertEqual(matching_rules, [[path, target, '301']])
+        self.assertTrue((build.ROOT / target.lstrip('/')).is_file())
 
     def test_old_address_sends_every_path_to_the_new_address(self):
         rules = (build.ROOT / 'redirect/_redirects').read_text(encoding='utf-8').splitlines()
