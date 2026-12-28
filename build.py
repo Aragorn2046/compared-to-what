@@ -28,7 +28,7 @@ from urllib.parse import quote, unquote, urlsplit
 ROOT = Path(__file__).resolve().parent
 DIST = ROOT / 'dist'
 # Copied byte for byte from the repo root into dist/.
-STATIC_FILES = ('assets', 'robots.txt', 'sitemap.xml', 'llms.txt', '404.html')
+STATIC_FILES = ('assets', 'robots.txt', 'sitemap.xml', 'llms.txt', '404.html', '_redirects')
 VOID_HTML = frozenset('area base br col embed hr img input link meta param source track wbr'.split())
 VOID_CUSTOM = frozenset('x-fact x-period x-stat x-bar x-ratio x-video x-src x-sources x-include x-dots'.split())
 HTML_TAGS = frozenset('a article aside b blockquote br caption cite dd details div dl dt em figcaption figure h1 h2 h3 h4 h5 h6 hr i img li ol p section small span strong summary table tbody td tfoot th thead tr ul'.split())
@@ -1635,11 +1635,6 @@ class BodyLint(HTMLParser):
             if tag != 'span' or not valid:
                 fail(path, line, f'invalid nonclaim marker {marker!r}')
             return True
-        if proof == 'page-address':
-            expected = self.data.site['base_url'].rstrip('/') + '/deal'
-            if tag != 'a' or attrs.get('href') != expected or value != expected:
-                fail(path, line, 'invalid printed page address')
-            return True
         if proof == 'algorithm':
             if tag != 'span' or value != 'Linear scale, starting at zero.':
                 fail(path, line, 'invalid generated chart algorithm')
@@ -1772,12 +1767,6 @@ def site_shell(data, page, body, asset_urls):
                        f'  <meta property="og:image:height" content="{height}">\n'
                        f'  <meta property="og:image:alt" content="{esc_attr(page["share_image_alt"])}">\n'
                        '  <meta name="twitter:card" content="summary_large_image">')
-    print_logo = print_address = ''
-    if page['slug'] == 'deal':
-        print_logo = ('<img class="print-only sheet-logo" src="assets/brand/wordmark-v31-fade-name-800.png" '
-                      'width="800" height="99" alt="Aragorn">\n')
-        print_address = (f'<p class="print-only sheet-address"><a data-proof="page-address" href="{esc_attr(canonical)}">'
-                         f'{esc(canonical)}</a></p>\n')
     svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="8" fill="#04060A"/><text x="32" y="46" text-anchor="middle" font-family="sans-serif" font-size="45" fill="#FAD38D">?</text></svg>'
     icon = 'data:image/svg+xml,' + quote(svg, safe='')
     nav_items = site.get('nav', [])
@@ -1845,8 +1834,8 @@ def site_shell(data, page, body, asset_urls):
   </picture></a>
   <a class="booking" href="{esc_attr(site['booking_url'])}">Book a keynote</a>
 </div><nav class="site-nav" aria-label="Main navigation">{nav_markup}</nav></header>
-{print_logo}<main id="main">{body}</main>
-{print_address}<footer class="site-footer"><div class="container-wide footer-grid"><div><p class="footer-title">{esc(site['title'])}</p><p>By Aragorn Meulendijks, Future Historian</p></div>{footer_markup}</div>
+<main id="main">{body}</main>
+<footer class="site-footer"><div class="container-wide footer-grid"><div><p class="footer-title">{esc(site['title'])}</p><p>By Aragorn Meulendijks, Future Historian</p></div>{footer_markup}</div>
 <div class="container-wide footer-meta"><p>{esc(site['disclaimer'])}</p><p><a href="corrections">Read the corrections record.</a></p></div></footer>
 </body>
 </html>

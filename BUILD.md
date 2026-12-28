@@ -91,29 +91,3 @@ Replace the fact IDs with registered IDs. Keep `<x-sources/>` on every page that
 <x-dots whole="F1" part="F2" sub="F3" count="1000" columns="40"
   whole-label="dots are all samples" part-label="of them have results" sub-label="of those have a full result"/>
 ```
-
-### Deal sheet
-
-Register the page with slug `deal` and add its address to `sitemap.xml`. Place the conditions in `content/shared/deal.html`. You can include that fragment on other pages too.
-
-```html
-<ol class="deal" role="list">
-  <li><strong>Publish the figures</strong> Make the data available to everyone.</li>
-</ol>
-```
-
-Use this in `content/pages/deal.html`. The build adds the print logo and page address. The script adds the print button.
-
-```html
-<section class="section">
-  <div class="container">
-    <h1>The deal</h1>
-    <p>These are the conditions.</p>
-    <x-include name="deal"/>
-    <div class="deal-actions screen-only">
-      <a class="button button-secondary" href="mailto:?subject=The%20deal&amp;body=Read%20the%20deal">Share by email</a>
-    </div>
-    <div class="sheet-sign print-only"><p>Name</p><p>Date</p></div>
-  </div>
-</section>
-```

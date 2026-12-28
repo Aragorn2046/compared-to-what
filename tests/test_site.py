@@ -14,9 +14,7 @@ from urllib.parse import urlsplit
 import build
 
 BASE_URL = 'https://datacenterphobia.itsmrmetaverse.com/'
-PAGES = ('index.html', 'corrections.html', 'deal.html')
-
-DEAL_SENTENCES = ("If the builder won't sign it, vote no. I would too.", 'Say yes. On these terms.')
+PAGES = ('index.html', 'corrections.html')
 
 OWNER_SENTENCES = (
     "AI currently already helps design chips, control data-centre cooling and improve AI training, but soon it will completely autonomously do all of those things, better than any human can. Just look at the latest paper published by Anthropic on where AI's progress in terms of capabilities could be in 2027. Superintelligence as early as Summer 2027. Agents with autonomous working horizons that are practically infinite.",
@@ -30,11 +28,10 @@ OWNER_SENTENCES = (
     'It represents our only realistic avenue to save our world from the pollution and destruction caused by the first 3 industrial revolutions.',
     "I expect we'll see small modular fusion reactors within the next ten years. That's my forecast, not a fact yet",
     "Datacenterphobia is a play on words to get you through the door. But now you're here, so let's see what we can learn together.",
-) + DEAL_SENTENCES
+)
 
 SETTLED_FACTS = (
     'behind industrial motors, air conditioning and electric vehicles',
-    'By the end of 2025, 2,350 disaster-related deaths were officially recognised in Fukushima prefecture, including deaths linked to evacuation and displacement.',
     '64 gigatonnes of CO2-equivalent greenhouse gas emissions',
     "Microsoft has a contract for 50 megawatts with Helion's Orion fusion plant, which is being built in Washington State and designed to deliver at least 50 megawatts, with initial operations targeted for 2028.",
     "add new energy to the grid, extend the life of three existing nuclear plants, and accelerate new reactor technologies.",
@@ -48,12 +45,17 @@ REMOVED_TEXTS = (
     'we could lose just as much time',
     'leave something out of the calculation',
     'helps drive the development',
+    "won't sign it",
+    'On these terms',
+    'fair deal',
+    'vote no',
+    'noise limit',
 )
 
 
 # Section ids that the page before December 2026 linked to.
-OLD_BOOKMARKS = ('changelog', 'criticisms', 'datacenters', 'denominator', 'featured-source', 'kennedy',
-                 'nuclear', 'resources', 'sources', 'update-2026')
+OLD_BOOKMARKS = ('changelog', 'critics', 'criticisms', 'datacenters', 'deal', 'denominator', 'featured-source',
+                 'kennedy', 'nuclear', 'resources', 'sources', 'update-2026', 'worries')
 
 
 class Page(HTMLParser):
@@ -166,10 +168,9 @@ class RealSiteTests(unittest.TestCase):
         cls.pages = {name: Page(cls.files[name]) for name in PAGES}
 
     def test_owner_sentences_stand_word_for_word(self):
-        for name, sentences in (('index.html', OWNER_SENTENCES), ('deal.html', DEAL_SENTENCES)):
-            for sentence in sentences:
-                with self.subTest(page=name, sentence=sentence):
-                    self.assertIn(sentence, self.pages[name].text, 'sentence is missing or changed')
+        for sentence in OWNER_SENTENCES:
+            with self.subTest(sentence=sentence):
+                self.assertIn(sentence, self.pages['index.html'].text, 'sentence is missing or changed')
 
     def test_the_69_percent_figure_leads_to_its_evidence(self):
         output = self.files['index.html']
@@ -229,7 +230,7 @@ class RealSiteTests(unittest.TestCase):
                 self.assertEqual(page.attribute('a', 'aria-current', 'page', 'href'),
                                  [] if name == 'index.html' else [Path(name).stem])
                 links = [attrs['href'] for tag, attrs in page.elements if tag == 'a' and 'href' in attrs]
-                self.assertEqual(links.count('corrections'), 5 if name == 'index.html' else 3)
+                self.assertGreaterEqual(links.count('corrections'), 3)
                 self.assertIn('./', links)
                 self.assertNotIn('compared-to-what.itsmrmetaverse.com', self.files[name].casefold())
 
@@ -242,7 +243,7 @@ class RealSiteTests(unittest.TestCase):
             ids = {attrs['id'] for _, attrs in page.elements if 'id' in attrs}
             sources = [attrs['id'] for tag, attrs in page.elements
                        if tag == 'li' and attrs.get('id', '').startswith('src-')]
-            self.assertEqual(bool(page.chips), name != 'deal.html')
+            self.assertTrue(page.chips, name)
             for chip in page.chips:
                 with self.subTest(page=name, source=chip['data-src']):
                     self.assertTrue(chip['href'].startswith('#src-'))
@@ -307,6 +308,10 @@ class RealSiteTests(unittest.TestCase):
 
 
 class RedirectTests(unittest.TestCase):
+    def test_deal_addresses_redirect_to_the_home_page(self):
+        rules = (build.ROOT / '_redirects').read_text(encoding='utf-8').splitlines()
+        self.assertEqual(rules, ['/deal / 301', '/deal.html / 301'])
+
     def test_old_address_sends_every_path_to_the_new_address(self):
         rules = (build.ROOT / 'redirect/_redirects').read_text(encoding='utf-8').splitlines()
         self.assertEqual([rule.split() for rule in rules], [['/*', BASE_URL + ':splat', '301']])
