@@ -1,4 +1,4 @@
-"""Safety rules of the generator, proved on a small synthetic site."""
+"""Generator safety rules and built site checks."""
 import contextlib
 import datetime
 import fcntl
@@ -15,6 +15,7 @@ from decimal import Decimal
 from html.parser import HTMLParser
 from pathlib import Path
 from unittest import mock
+from xml.etree.ElementTree import TreeBuilder
 
 import build
 
@@ -1693,6 +1694,62 @@ class DistTests(SiteFixture):
             with self.subTest(message=message):
                 self.write(name, markup)
                 self.assert_address_error(f'{name}: .*{message}')
+
+
+class NextBlockTests(unittest.TestCase):
+    def test_built_index_has_two_next_cards_before_sources(self):
+        class PageTree(HTMLParser):
+            def __init__(self, markup):
+                super().__init__()
+                self.tree = TreeBuilder()
+                self.feed(markup)
+                self.close()
+                self.root = self.tree.close()
+
+            def handle_starttag(self, tag, attrs):
+                self.tree.start(tag, dict(attrs))
+                if tag in build.VOID_HTML:
+                    self.tree.end(tag)
+
+            def handle_startendtag(self, tag, attrs):
+                self.tree.start(tag, dict(attrs))
+                self.tree.end(tag)
+
+            def handle_endtag(self, tag):
+                self.tree.end(tag)
+
+        def with_class(element, name, tag='*'):
+            return [child for child in element.iterfind(f'.//{tag}')
+                    if name in child.get('class', '').split()]
+
+        with tempfile.TemporaryDirectory() as output:
+            build.build(build.ROOT, output, strict=True)
+            output = Path(output)
+            page = PageTree((output / 'index.html').read_text(encoding='utf-8')).root
+            sections = page.findall('.//section')
+            section_ids = [section.get('id') for section in sections]
+            self.assertEqual(section_ids.count('next'), 1)
+            self.assertIn('sources', section_ids)
+            next_index = section_ids.index('next')
+            self.assertLess(next_index, section_ids.index('sources'))
+
+            cards = with_class(sections[next_index], 'next-card', 'a')
+            self.assertCountEqual([card.get('href') for card in cards], [
+                'https://billionaire-benefit.itsmrmetaverse.com/',
+                'https://billionaire-benefit.itsmrmetaverse.com/billionaires-and-taxes',
+            ])
+            for card in cards:
+                with self.subTest(href=card.get('href')):
+                    images = card.findall('.//img')
+                    self.assertEqual(len(images), 1)
+                    self.assertEqual(images[0].get('alt'), '')
+                    src = images[0].get('src', '')
+                    self.assertTrue(src.endswith('.svg'), src)
+                    self.assertTrue((output / src.lstrip('/')).is_file(), src)
+                    titles = with_class(card, 'next-title')
+                    self.assertEqual(len(titles), 1)
+                    self.assertEqual(len(with_class(titles[0], 'key')), 1)
+                    self.assertEqual(len(with_class(card, 'next-go')), 1)
 
 
 if __name__ == '__main__':

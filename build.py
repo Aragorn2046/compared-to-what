@@ -1858,7 +1858,7 @@ def site_shell(data, page, body, asset_urls):
   <link rel="icon" href="{esc_attr(icon)}" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Kode+Mono:wght@400;500&amp;family=Manrope:wght@400;500;600;700&amp;family=Montserrat:wght@700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Kode+Mono:wght@400;500&amp;family=Manrope:wght@400;500;600;700&amp;family=Montserrat:wght@500;700&amp;display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{asset_urls['site.css']}">
   <script type="application/ld+json">{json_ld}</script>
   <script src="{asset_urls['site.js']}" defer></script>
