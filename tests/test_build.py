@@ -423,6 +423,21 @@ class TitleKeyTests(SiteFixture):
                  'Demand reached <span class="key">42 units</span> here</span></h3>')
         self.assertEqual(self.output().count(proof), 2)
 
+    def test_title_proof_rejects_bad_key_markup_and_changed_text(self):
+        self.facts['third']['display'] = 'Demand reached 42 units here'
+        result = ('<x-result title="Demand reached 42 units here" title-fact="third" '
+                  'stage="deployed" source="two" fact="second"></x-result>')
+        for phrase, error in (
+            ('<b>42 units</b>', 'generated proof must contain text only'),
+            ('<span class="other">42 units</span>', 'generated proof must contain text only'),
+            ('<span class="key" data-fact="third">42 units</span>', 'generated proof must contain text only'),
+            ('<span class="key"><span class="key">42 units</span></span>', 'generated proof must contain text only'),
+            ('<span class="key">43 units</span>', 'does not support this exact display text'),
+        ):
+            with self.subTest(phrase=phrase), mock.patch.object(
+                    build, 'heading_html', return_value=f'Demand reached {phrase} here'):
+                self.assert_page_error(result, error)
+
     def test_invalid_key_phrases_report_the_title_location(self):
         for title, key, error in (
             ('Heat and water', '', 'must not be empty'),
@@ -439,6 +454,19 @@ class TitleKeyTests(SiteFixture):
         ):
             with self.subTest(title=title, key=key):
                 self.assert_page_error(f'<x-limit title="{title}" key="{key}"></x-limit>', error)
+
+    def test_absent_and_whole_keys_fail_for_sourced_titles_and_guess_questions(self):
+        self.facts['third']['display'] = 'Where the water goes'
+        for component, whole in (
+            ('<x-result title="Where the water goes" key="{key}" title-fact="third" '
+             'stage="deployed" source="two" fact="second"></x-result>', 'Where the water goes'),
+            ('<x-guess id="estimate" question="How much water?" key="{key}" hint="Think about the scale." '
+             'fact="second" min="0" max="50" start="15" step="0.5">'
+             '<p>The answer is <x-fact id="second"/>.</p></x-guess>', 'How much water'),
+        ):
+            for key, error in (('power', 'does not occur'), (whole, 'cover the whole title')):
+                with self.subTest(heading=whole, key=key):
+                    self.assert_page_error(component.format(key=key), error)
 
     def test_raw_key_span_passes_lint_and_keeps_number_checks(self):
         self.page = '<h1>Where the <span class="key">power goes</span></h1>'
@@ -566,12 +594,19 @@ class BuildingBlockTests(SiteFixture):
     def test_ring_dots_have_the_same_outer_radius_as_filled_dots(self):
         self.set_dot_values()
         self.page = self.dots + SOURCES
-        radii = {attrs['class']: Decimal(attrs['r'])
-                 for tag, attrs in MarkupCollector(self.output()).elements if tag == 'circle'}
+        radii = {}
+        for tag, attrs in MarkupCollector(self.output()).elements:
+            if tag == 'circle':
+                radii.setdefault(attrs['class'], set()).add(Decimal(attrs['r']))
+        self.assertEqual({name: len(values) for name, values in radii.items()},
+                         {'dots-ring': 1, 'dots-solid': 1, 'dots-rest': 1})
+        ring, = radii['dots-ring']
+        solid, = radii['dots-solid']
+        rest, = radii['dots-rest']
         css = (build.ROOT / 'assets/site.css').read_text(encoding='utf-8')
         stroke = Decimal(re.search(r'\.dots-ring\s*\{[^}]*stroke-width:\s*([\d.]+)', css)[1])
-        self.assertEqual(radii['dots-ring'] + stroke / 2, radii['dots-solid'])
-        self.assertEqual(radii['dots-solid'], radii['dots-rest'])
+        self.assertEqual(ring + stroke / 2, solid)
+        self.assertEqual(solid, rest)
 
     def test_guess_preserves_the_answer_and_keeps_configuration_in_attributes(self):
         self.page = self.guess + SOURCES
@@ -696,9 +731,22 @@ class BuildingBlockTests(SiteFixture):
         self.assertEqual((Decimal(30) + Decimal(partial.removeprefix('M1 33h18v').removesuffix('h-18'))) / 30,
                          Decimal('1.7'))
 
-    def test_picks_styles_have_no_drop_shadow(self):
+    def test_picks_blocks_have_no_glow_and_the_real_share_does_not_transform(self):
         css = (build.ROOT / 'assets/site.css').read_text(encoding='utf-8')
-        self.assertNotIn('drop-shadow', css)
+        rules = re.findall(r'([^{}]+)\{([^{}]*)\}', css)
+        keyframes = re.findall(r'@keyframes\s+([\w-]+)\s*\{((?:[^{}]|\{[^{}]*\})*)\}', css)
+        for name in ('picks-real', 'picks-guess', 'picks-base'):
+            with self.subTest(name=name):
+                declarations = [body for selector, body in rules if re.search(rf'\.{name}(?![\w-])', selector)]
+                self.assertTrue(declarations)
+                animations = ' '.join(re.findall(r'\banimation(?:-name)?\s*:\s*([^;]+)', ' '.join(declarations)))
+                for variable in re.findall(r'var\(\s*(--[\w-]+)', animations):
+                    animations += ' ' + ' '.join(re.findall(rf'{re.escape(variable)}\s*:\s*([^;}}]+)', css))
+                frame_names = set(re.findall(r'[\w-]+', animations))
+                applied = ' '.join(declarations + [body for frame, body in keyframes if frame in frame_names])
+                self.assertNotRegex(applied, r'\b(?:filter|box-shadow)\s*:|\bdrop-shadow\s*\(')
+                if name == 'picks-real':
+                    self.assertNotRegex(applied, r'\btransform(?:-[\w-]+)?\s*:')
 
     def test_picks_needs_one_verdict_per_option(self):
         for verdicts in ('Good eye.', 'Good eye.||Much lower.|Not even close.'):

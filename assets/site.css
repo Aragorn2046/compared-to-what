@@ -217,18 +217,22 @@ button.button { cursor: pointer; }
   @media screen and (prefers-reduced-motion: no-preference) {
     .picks:has(> .picks-options > input:checked) .picks-call { animation: picks-snap 220ms ease-out both; transform-origin: left center; }
     .picks:has(> .picks-options > input:checked) .picks-guess { animation: picks-wipe 400ms 150ms ease-out both; transform-box: fill-box; }
-    .picks:has(> .picks-options > input:nth-of-type(1):checked) { --picks-pop: picks-pop-first; }
-    .picks:has(> .picks-options > input:nth-of-type(2):checked) { --picks-pop: picks-pop-second; }
-    .picks:has(> .picks-options > input:nth-of-type(3):checked) { --picks-pop: picks-pop-third; }
-    .picks:has(> .picks-options > input:nth-of-type(4):checked) { --picks-pop: picks-pop-fourth; }
-    .picks-number, .picks-real { animation: var(--picks-pop, none) 400ms 450ms ease-out both; }
-    .picks-real { transform-box: fill-box; transform-origin: center; }
+    .picks:has(> .picks-options > input:nth-of-type(1):checked) { --picks-pop: picks-pop-first; --picks-fade: picks-fade-first; }
+    .picks:has(> .picks-options > input:nth-of-type(2):checked) { --picks-pop: picks-pop-second; --picks-fade: picks-fade-second; }
+    .picks:has(> .picks-options > input:nth-of-type(3):checked) { --picks-pop: picks-pop-third; --picks-fade: picks-fade-third; }
+    .picks:has(> .picks-options > input:nth-of-type(4):checked) { --picks-pop: picks-pop-fourth; --picks-fade: picks-fade-fourth; }
+    .picks-number { animation: var(--picks-pop, none) 400ms 450ms ease-out both; }
+    .picks-real { animation: var(--picks-fade, none) 400ms 450ms ease-out both; }
     @keyframes picks-snap { from { transform: scale(1.12); } }
     @keyframes picks-wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
     @keyframes picks-pop-first { 0% { opacity: 0; } 45% { opacity: 1; transform: scale(1.07); } }
     @keyframes picks-pop-second { 0% { opacity: 0; } 45% { opacity: 1; transform: scale(1.07); } }
     @keyframes picks-pop-third { 0% { opacity: 0; } 45% { opacity: 1; transform: scale(1.07); } }
     @keyframes picks-pop-fourth { 0% { opacity: 0; } 45% { opacity: 1; transform: scale(1.07); } }
+    @keyframes picks-fade-first { from { opacity: 0; } }
+    @keyframes picks-fade-second { from { opacity: 0; } }
+    @keyframes picks-fade-third { from { opacity: 0; } }
+    @keyframes picks-fade-fourth { from { opacity: 0; } }
   }
 }
 .bar-value { font-weight: 700; font-size: .9rem; }

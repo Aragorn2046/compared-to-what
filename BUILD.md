@@ -57,6 +57,7 @@ Set `share_title` and `share_description` on a page to customise its link previe
 
 Use `key` on the `title` of `x-section`, `x-result`, `x-event`, `x-limit`, `x-cycle`, `x-step` and `x-bars`, or on the `question` of `x-guess`.
 Separate exact phrases with `|`. Each must occur once, start and end at a word boundary, follow title order and avoid overlap.
+Use whole words or whole numbers and check the built page because the regular expression treats the apostrophe in `isn't` and the comma in `53,000` as boundaries.
 Leave some letters or digits outside the gold phrases. For raw HTML headings, wrap the gold phrase in `<span class="key">`.
 
 Use facts for numerical claims in prose and components. Digits inside names such as AlphaFold2 are allowed in page copy. Generated lines have a 12,000-byte limit.
