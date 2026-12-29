@@ -1718,6 +1718,9 @@ class NextBlockTests(unittest.TestCase):
             def handle_endtag(self, tag):
                 self.tree.end(tag)
 
+            def handle_data(self, data):
+                self.tree.data(data)
+
         def with_class(element, name, tag='*'):
             return [child for child in element.iterfind(f'.//{tag}')
                     if name in child.get('class', '').split()]
@@ -1733,11 +1736,18 @@ class NextBlockTests(unittest.TestCase):
             next_index = section_ids.index('next')
             self.assertLess(next_index, section_ids.index('sources'))
 
-            cards = with_class(sections[next_index], 'next-card', 'a')
+            next_section = sections[next_index]
+            headings = next_section.findall('.//h2')
+            self.assertEqual(len(headings), 1)
+            self.assertIn('next-bridge', headings[0].get('class', '').split())
+            self.assertTrue(''.join(headings[0].itertext()).strip())
+
+            cards = with_class(next_section, 'next-card', 'a')
             self.assertCountEqual([card.get('href') for card in cards], [
                 'https://billionaire-benefit.itsmrmetaverse.com/',
                 'https://billionaire-benefit.itsmrmetaverse.com/billionaires-and-taxes',
             ])
+            card_titles = []
             for card in cards:
                 with self.subTest(href=card.get('href')):
                     images = card.findall('.//img')
@@ -1749,7 +1759,13 @@ class NextBlockTests(unittest.TestCase):
                     titles = with_class(card, 'next-title')
                     self.assertEqual(len(titles), 1)
                     self.assertEqual(len(with_class(titles[0], 'key')), 1)
-                    self.assertEqual(len(with_class(card, 'next-go')), 1)
+                    title = ' '.join(''.join(titles[0].itertext()).split())
+                    self.assertTrue(title)
+                    card_titles.append(title)
+                    buttons = with_class(card, 'next-go')
+                    self.assertEqual(len(buttons), 1)
+                    self.assertTrue(''.join(buttons[0].itertext()).strip())
+            self.assertEqual(len(set(card_titles)), 2)
 
 
 if __name__ == '__main__':

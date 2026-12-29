@@ -415,6 +415,7 @@ p + .fold, .fold:has(+ p) { margin-block: 24px; }
   details::details-content { content-visibility: visible; display: block; }
   .guess-answer[hidden] { display: block; content-visibility: visible; }
   a { color: #111; }
+  body .next-block .next-go { color: #111; background: none; }
 }
 
 /* The two cards to the other pages. The same block stands on the billionaires and the tax page. */
