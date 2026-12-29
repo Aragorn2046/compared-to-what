@@ -43,17 +43,17 @@ HTML_ATTRS = {
 CUSTOM_ATTRS = {
     'x-fact': {'id'}, 'x-period': {'fact', 'value'},
     'x-stat': {'fact', 'label', 'note', 'label-fact', 'label-period', 'note-fact'},
-    'x-bar': {'fact', 'label', 'tone', 'label-period'}, 'x-bars': {'title', 'unit', 'caption'},
+    'x-bar': {'fact', 'label', 'tone', 'label-period'}, 'x-bars': {'title', 'key', 'unit', 'caption'},
     'x-ratio': {'a', 'b', 'text', 'capitalise'}, 'x-video': {'youtube', 'start', 'title', 'fact'},
-    'x-quote': {'cite', 'date', 'source', 'fact', 'date-fact'}, 'x-result': {'title', 'stage', 'source', 'fact', 'title-fact'},
-    'x-results': set(), 'x-timeline': set(), 'x-event': {'year', 'title', 'fact', 'title-fact'},
-    'x-cycle': {'title', 'caption'}, 'x-step': {'title'}, 'x-limit': {'title'},
+    'x-quote': {'cite', 'date', 'source', 'fact', 'date-fact'}, 'x-result': {'title', 'key', 'stage', 'source', 'fact', 'title-fact'},
+    'x-results': set(), 'x-timeline': set(), 'x-event': {'year', 'title', 'key', 'fact', 'title-fact'},
+    'x-cycle': {'title', 'key', 'caption'}, 'x-step': {'title', 'key'}, 'x-limit': {'title', 'key'},
     'x-src': {'id', 'fact'}, 'x-sources': set(), 'x-changelog': set(),
     'x-change': {'date', 'item', 'item-display', 'before', 'now', 'item-fact'}, 'x-cta': set(),
-    'x-section': {'id', 'label', 'title', 'aliases'}, 'x-rhetoric': set(),
+    'x-section': {'id', 'label', 'title', 'key', 'aliases'}, 'x-rhetoric': set(),
     'x-include': {'name'},
     'x-dots': {'whole', 'part', 'sub', 'count', 'whole-label', 'part-label', 'sub-label', 'columns'},
-    'x-guess': {'id', 'question', 'hint', 'fact', 'min', 'max', 'start', 'step', 'scale', 'suffix', 'suffix-one'},
+    'x-guess': {'id', 'question', 'key', 'hint', 'fact', 'min', 'max', 'start', 'step', 'scale', 'suffix', 'suffix-one'},
     'x-picks': {'id', 'labelledby', 'options', 'suffix', 'verdicts', 'fact', 'before', 'after', 'whole'},
 }
 BLOCK_TAGS = frozenset('article aside blockquote caption dd details div dl dt figcaption figure h1 h2 h3 h4 h5 h6 hr li ol p section summary table tbody td tfoot th thead tr ul'.split())
@@ -81,6 +81,40 @@ def esc(value):
 
 def esc_attr(value):
     return esc(value).replace('\n', '&#10;').replace('\t', '&#9;')
+
+
+def heading_html(title, node):
+    key = node.attrs.get('key')
+    if key is None:
+        return esc(title)
+    parts, plain = [], []
+    previous_start = end = 0
+    where = node.path, node.line
+    boundary = re.compile(r'\b')
+    for phrase in key.split('|'):
+        if not phrase.strip():
+            fail(*where, 'key phrase must not be empty')
+        start = title.find(phrase)
+        if start == -1:
+            fail(*where, f'key phrase {phrase!r} does not occur in the title')
+        if title.find(phrase, start + 1) != -1:
+            fail(*where, f'key phrase {phrase!r} occurs more than once in the title')
+        stop = start + len(phrase)
+        if not boundary.match(title, start) or not boundary.match(title, stop):
+            fail(*where, f'key phrase {phrase!r} must start and end at a word boundary')
+        if start < previous_start:
+            fail(*where, 'key phrases must follow title order')
+        if start < end:
+            fail(*where, 'key phrases must not overlap')
+        gap = title[end:start]
+        plain.append(gap)
+        parts.extend((esc(gap), f'<span class="key">{esc(phrase)}</span>'))
+        previous_start, end = start, stop
+    plain.append(title[end:])
+    if not any(char.isalpha() or char.isdigit() for char in ''.join(plain)):
+        fail(*where, 'key phrases must not cover the whole title')
+    parts.append(esc(plain[-1]))
+    return ''.join(parts)
 
 
 def check_atom(value, path, line, source_newlines=False, attribute=False):
@@ -822,10 +856,11 @@ class PageRenderer:
             return '<span class="source-chips">&#8288;' + '&#8288;'.join(chips) + '</span>'
         return ' '.join(chips)
 
-    def fact_text(self, fact_id, text, proof='display', tag='span'):
+    def fact_text(self, fact_id, text, proof='display', tag='span', *, heading=None):
         fact = self.data.facts[fact_id]
+        content = esc(text) if heading is None else heading_html(text, heading)
         return (f'<{tag} data-src="{esc_attr(fact["source"])}" data-fact="{esc_attr(fact_id)}" '
-                f'data-proof="{esc_attr(proof)}">{esc(text)}</{tag}>')
+                f'data-proof="{esc_attr(proof)}">{content}</{tag}>')
 
     def period_text(self, fact_id, period, line, path=None):
         fact = self.fact(fact_id, line, path)
@@ -957,8 +992,9 @@ class PageRenderer:
             if start == stop:
                 continue
             pattern = f'{prefix}-{tone}'
+            radius = '2.3' if tone == 'ring' else '3'
             patterns.append(f'<pattern id="{pattern}" width="10" height="10" patternUnits="userSpaceOnUse">'
-                            f'<circle class="dots-{tone}" cx="5" cy="5" r="3"/></pattern>')
+                            f'<circle class="dots-{tone}" cx="5" cy="5" r="{radius}"/></pattern>')
             shapes.append(f'<path fill="url(#{pattern})" d="{dots_area(start, stop, columns)}"/>')
         rows = (count + columns - 1) // columns
         return (f'<figure class="chart dots"><svg viewBox="0 0 {columns * 10} {rows * 10}" role="img" '
@@ -1013,7 +1049,7 @@ class PageRenderer:
             fail(path, line, 'guess body must show its answer fact')
         config = ''.join(f' data-{key}="{value}"' for key, value in values.items())
         return (f'<section class="guess" id="{guess_id}" aria-labelledby="{guess_id}-question">\n'
-                f'<h3 id="{guess_id}-question">{esc(question)}</h3>\n'
+                f'<h3 id="{guess_id}-question">{heading_html(question, node)}</h3>\n'
                 f'<div class="guess-controls" hidden{config} data-scale="{scale}" '
                 f'data-suffix="{esc_attr(attrs.get("suffix", ""))}" '
                 f'data-suffix-one="{esc_attr(attrs.get("suffix-one", attrs.get("suffix", "")))}" '
@@ -1217,7 +1253,7 @@ class PageRenderer:
             maximum = max(values)
             caption = attrs.get('caption') or ''
             unit_markup = f'<span data-proof="unit">{esc(unit)}</span>' if unit in CHART_UNIT_LABELS else esc(unit)
-            add(f'<figure class="chart"><figcaption><h3>{esc(title)}</h3>'
+            add(f'<figure class="chart"><figcaption><h3>{heading_html(title, node)}</h3>'
                 f'<p>{esc(caption)} <span data-proof="algorithm">Linear scale, starting at zero.</span> Unit: {unit_markup}.</p></figcaption>'
                 '<table class="bars-table"><thead><tr><th scope="col">Comparison</th><th scope="col">Value and source</th></tr></thead><tbody>')
             for row, value in zip(rows, values):
@@ -1294,9 +1330,9 @@ class PageRenderer:
                 title_fact = self.fact(attrs['title-fact'], line)
                 if title_fact['display'] != title:
                     fail(self.path, line, 'result title must match its registered fact display')
-                title_markup = self.fact_text(attrs['title-fact'], title)
+                title_markup = self.fact_text(attrs['title-fact'], title, heading=node)
             else:
-                title_markup = esc(title)
+                title_markup = heading_html(title, node)
             wrap(f'<article class="result"><p class="eyebrow">{labels[stage]}</p><h3>{title_markup}</h3><div>',
                  f'</div>{chip}</article>')
         elif tag == 'x-results':
@@ -1313,9 +1349,9 @@ class PageRenderer:
                 title_fact = self.fact(attrs['title-fact'], line)
                 if title_fact['display'] != title:
                     fail(self.path, line, 'event title must match its registered fact display')
-                title_markup = self.fact_text(attrs['title-fact'], title)
+                title_markup = self.fact_text(attrs['title-fact'], title, heading=node)
             else:
-                title_markup = esc(title)
+                title_markup = heading_html(title, node)
             wrap(f'<li class="timeline-event"><p class="timeline-year">{self.fact_text(event_fact_id, year)}'
                  f'{self.chips(self.fact_ids(event_fact_id), line)}</p><h3>{title_markup}</h3><div>', '</div></li>')
         elif tag == 'x-cycle':
@@ -1326,7 +1362,7 @@ class PageRenderer:
                         isinstance(child, Text) and child.value.strip() for child in node.children)):
                 fail(self.path, line, 'x-cycle must contain only three to five x-step elements')
 
-            add(f'<figure class="cycle"><h3>{esc(title)}</h3><div class="cycle-diagram">'
+            add(f'<figure class="cycle"><h3>{heading_html(title, node)}</h3><div class="cycle-diagram">'
                 f'<ol class="cycle-steps" data-count="{len(steps)}" role="list">')
             for index, step in enumerate(steps, 1):
                 step_title = require(step.attrs, 'title', step.path, step.line)
@@ -1335,7 +1371,7 @@ class PageRenderer:
                 out.boundary(step.line, step.path)
                 out.add(f'<li class="cycle-step"><div class="cycle-step-heading">'
                         f'<span class="cycle-number" data-nonclaim="cycle-step" aria-hidden="true">{index}</span>'
-                        f'<h4>{esc(step_title)}</h4></div><div class="cycle-body">', step.line, path=step.path)
+                        f'<h4>{heading_html(step_title, step)}</h4></div><div class="cycle-body">', step.line, path=step.path)
                 self.render_children(step, out)
                 out.add('</div><span class="cycle-arrow" aria-hidden="true"></span></li>', step.line, path=step.path)
             add('</ol><span class="cycle-return" aria-hidden="true"></span></div>'
@@ -1346,7 +1382,7 @@ class PageRenderer:
         elif tag == 'x-step':
             fail(self.path, line, 'x-step must be inside x-cycle')
         elif tag == 'x-limit':
-            wrap(f'<aside class="limit"><h3>{esc(attr("title"))}</h3><div>', '</div></aside>')
+            wrap(f'<aside class="limit"><h3>{heading_html(attr("title"), node)}</h3><div>', '</div></aside>')
         elif tag == 'x-sources':
             self.source_count += 1
             if self.source_count > 1:
@@ -1417,7 +1453,7 @@ class PageRenderer:
             # This exact label uses "first" for priority, not a measured ordinal.
             label_markup = ('Context <span data-nonclaim="owner-rhetoric">first</span>'
                             if label == 'Context first' else esc(label))
-            wrap(f'<section class="section" id="{esc_attr(sec_id)}">{aliases}<div class="container"><p class="eyebrow">{label_markup}</p><h2>{esc(attr("title"))}</h2>', '</div></section>')
+            wrap(f'<section class="section" id="{esc_attr(sec_id)}">{aliases}<div class="container"><p class="eyebrow">{label_markup}</p><h2>{heading_html(attr("title"), node)}</h2>', '</div></section>')
         elif tag == 'x-rhetoric':
             phrase = ''.join(child.value for child in node.children if isinstance(child, Text))
             if any(not isinstance(child, Text) for child in node.children) or phrase not in OWNER_RHETORIC:
@@ -1596,6 +1632,10 @@ class BodyLint(HTMLParser):
                 fail(path, line, 'invalid picks display proof')
             children = [part for child in children for part in
                         (child['children'] if isinstance(child, dict) else [child])]
+        elif proof == 'display' and tag == 'span' and parents and parents[-1]['tag'] == 'h3':
+            children = [part for child in children for part in
+                        (child['children'] if isinstance(child, dict) and child['tag'] == 'span'
+                         and child['attrs'] == {'class': 'key'} else [child])]
         if any(isinstance(child, dict) for child in children):
             if 'data-nonclaim' in attrs or 'data-proof' in attrs:
                 fail(path, line, 'nonclaim and generated proof must contain text only')
@@ -1731,7 +1771,7 @@ class BodyLint(HTMLParser):
                 flush()
             authorised = self.authorised_leaf(node, parents)
             owner = id(node) if authorised else proof_owner
-            child_owner = owner if node['attrs'].get('data-proof') == 'picks-display' else None
+            child_owner = owner if node['attrs'].get('data-proof') in ('display', 'picks-display') else None
             for child in node['children']:
                 if isinstance(child, dict):
                     visit(child, parents + [node], child_owner)

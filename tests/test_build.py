@@ -371,6 +371,81 @@ class MarkupSafetyTests(SiteFixture):
                 self.assert_page_error(f'<p>{payload}</p>', '12000 bytes')
 
 
+class TitleKeyTests(SiteFixture):
+    def test_key_marks_the_heading_of_each_component_without_changing_text_or_attributes(self):
+        self.facts['first'].update(value=100, unit='units')
+        self.facts['third']['display'] = '2023'
+        self.page = (
+            '<x-section id="power" label="Context" title="Where the power goes" key="power goes"></x-section>'
+            '<x-result title="Tools already in use" key="in use" stage="deployed" source="two" fact="second"></x-result>'
+            '<x-timeline><x-event year="2023" title="The plant opened" key="plant opened" fact="third"></x-event></x-timeline>'
+            '<x-limit title="Where the evidence stops" key="evidence stops"></x-limit>'
+            '<x-cycle title="How water returns" key="water returns">'
+            '<x-step title="Collect the rain" key="the rain"></x-step>'
+            '<x-step title="Store it safely"></x-step><x-step title="Send it back"></x-step></x-cycle>'
+            '<x-bars title="Compare the demand" key="the demand" unit="units"><x-bar fact="first" label="Power"/></x-bars>'
+            '<x-guess id="estimate" question="How much water?" key="much water" hint="Think about the scale." '
+            'fact="second" min="0" max="50" start="15" step="0.5">'
+            '<p>The answer is <x-fact id="second"/>.</p></x-guess>' + SOURCES
+        )
+        output = self.output()
+        for heading in (
+            '<h2>Where the <span class="key">power goes</span></h2>',
+            '<h3>Tools already <span class="key">in use</span></h3>',
+            '<h3>The <span class="key">plant opened</span></h3>',
+            '<h3>Where the <span class="key">evidence stops</span></h3>',
+            '<h3>How <span class="key">water returns</span></h3>',
+            '<h4>Collect <span class="key">the rain</span></h4>',
+            '<h3>Compare <span class="key">the demand</span></h3>',
+            '<h3 id="estimate-question">How <span class="key">much water</span>?</h3>',
+        ):
+            with self.subTest(heading=heading):
+                self.assertIn(heading, output)
+        self.page = re.sub(r' key="[^"]*"', '', self.page)
+        marked, plain = MarkupCollector(output), MarkupCollector(self.output())
+        self.assertEqual(marked.text, plain.text)
+        self.assertEqual([element for element in marked.elements if element != ('span', {'class': 'key'})],
+                         plain.elements)
+
+    def test_two_key_phrases_escape_ampersands_and_apostrophes(self):
+        self.page = ('<x-limit title="Power &amp; water for the town&#39;s homes" '
+                     'key="Power &amp; water|town&#39;s homes"></x-limit>')
+        self.assertIn('<h3><span class="key">Power &amp; water</span> for the '
+                      '<span class="key">town&#x27;s homes</span></h3>', self.output())
+
+    def test_key_preserves_the_full_fact_proof_in_result_and_event_titles(self):
+        self.facts['first']['display'] = '2021'
+        self.facts['third']['display'] = 'Demand reached 42 units here'
+        attrs = 'title="Demand reached 42 units here" title-fact="third" key="42 units"'
+        self.page = (f'<x-result {attrs} stage="deployed" source="two" fact="second"></x-result>'
+                     f'<x-timeline><x-event {attrs} year="2021" fact="first"></x-event></x-timeline>' + SOURCES)
+        proof = ('<h3><span data-src="one" data-fact="third" data-proof="display">'
+                 'Demand reached <span class="key">42 units</span> here</span></h3>')
+        self.assertEqual(self.output().count(proof), 2)
+
+    def test_invalid_key_phrases_report_the_title_location(self):
+        for title, key, error in (
+            ('Heat and water', '', 'must not be empty'),
+            ('Heat and water', 'Heat||water', 'must not be empty'),
+            ('Heat and water', 'Heat| ', 'must not be empty'),
+            ('Heat and water', 'power', 'does not occur'),
+            ('Heat or water or power', 'or', 'occurs more than once'),
+            ('Heat and water', 'water|Heat', 'follow title order'),
+            ('Stored heat and water', 'Stored heat|heat and water', 'must not overlap'),
+            ('Heat, water?', 'Heat|water', 'cover the whole title'),
+            ('Heat and water', 'Heat and water', 'cover the whole title'),
+            ('Heat and water', 'ater', 'word boundary'),
+            ('Heat and water', 'wat', 'word boundary'),
+        ):
+            with self.subTest(title=title, key=key):
+                self.assert_page_error(f'<x-limit title="{title}" key="{key}"></x-limit>', error)
+
+    def test_raw_key_span_passes_lint_and_keeps_number_checks(self):
+        self.page = '<h1>Where the <span class="key">power goes</span></h1>'
+        self.assertIn(self.page, self.output())
+        self.assert_page_error('<h2>Costs <span class="key">42</span> units</h2>', 'untagged number')
+
+
 class BuildingBlockTests(SiteFixture):
     dots = ('<x-dots whole="first" part="third" sub="second" count="100" columns="10" '
             'whole-label="dots are all samples" part-label="of them have results" '
@@ -487,6 +562,16 @@ class BuildingBlockTests(SiteFixture):
         self.facts['second'].pop('value')
         self.facts['second'].pop('unit')
         self.assert_page_error(self.dots, 'sub value must be a finite number')
+
+    def test_ring_dots_have_the_same_outer_radius_as_filled_dots(self):
+        self.set_dot_values()
+        self.page = self.dots + SOURCES
+        radii = {attrs['class']: Decimal(attrs['r'])
+                 for tag, attrs in MarkupCollector(self.output()).elements if tag == 'circle'}
+        css = (build.ROOT / 'assets/site.css').read_text(encoding='utf-8')
+        stroke = Decimal(re.search(r'\.dots-ring\s*\{[^}]*stroke-width:\s*([\d.]+)', css)[1])
+        self.assertEqual(radii['dots-ring'] + stroke / 2, radii['dots-solid'])
+        self.assertEqual(radii['dots-solid'], radii['dots-rest'])
 
     def test_guess_preserves_the_answer_and_keeps_configuration_in_attributes(self):
         self.page = self.guess + SOURCES
@@ -610,6 +695,10 @@ class BuildingBlockTests(SiteFixture):
         self.assertTrue(partial.startswith('M1 33h18v'))
         self.assertEqual((Decimal(30) + Decimal(partial.removeprefix('M1 33h18v').removesuffix('h-18'))) / 30,
                          Decimal('1.7'))
+
+    def test_picks_styles_have_no_drop_shadow(self):
+        css = (build.ROOT / 'assets/site.css').read_text(encoding='utf-8')
+        self.assertNotIn('drop-shadow', css)
 
     def test_picks_needs_one_verdict_per_option(self):
         for verdicts in ('Good eye.', 'Good eye.||Much lower.|Not even close.'):
