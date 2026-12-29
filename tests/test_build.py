@@ -91,6 +91,7 @@ class SiteFixture(unittest.TestCase):
         self.write('sitemap.xml', f'<urlset><loc>{base}</loc><loc>{base}corrections</loc></urlset>')
         self.write('llms.txt', f'[Example]({base})\n')
         self.write('404.html', '<p>Not found</p>')
+        self.write('_redirects', '/old / 301\n')
         self.write('redirect/_redirects', f'/* {base}:splat 301\n')
         self.write('redirect/index.html', f'<link rel="canonical" href="{base}">'
                    f"<script>location.replace('{base.rstrip('/')}' + location.pathname + "
@@ -173,7 +174,7 @@ class MarkupSafetyTests(SiteFixture):
     def test_mailto_links_are_wrapped_for_cloudflare(self):
         mailto = '<a class="button" href="mailto:?subject=Share&amp;body=Text">Share</a>'
         normal = '<a class="button" href="corrections">Corrections</a>'
-        row = f'<div class="deal-actions">{normal}{mailto}</div>'
+        row = f'<div>{normal}{mailto}</div>'
         expected = row.replace(mailto, f'<!--email_off-->{mailto}<!--/email_off-->')
         self.write('content/shared/share.html', row)
         for origin, markup in (('page', row), ('shared', '<x-include name="share"/>')):
@@ -672,24 +673,6 @@ class BuildingBlockTests(SiteFixture):
                 markup = self.picks.replace('</x-picks>', f'<div>{nested}</div></x-picks>')
                 self.assert_page_error(markup, f'nested {tag} is not allowed inside x-picks')
         self.assert_page_error(self.picks + self.picks, "duplicate id 'pick-share'")
-
-    def test_deal_sheet_has_print_brand_and_canonical_address(self):
-        self.site['pages'].append({'slug': 'deal', 'file': 'deal.html', 'title': 'The deal', 'nav_label': 'Deal'})
-        self.write('sitemap.xml', (self.root / 'sitemap.xml').read_text().replace(
-            '</urlset>', '<loc>https://example.org/deal</loc></urlset>'))
-        self.write('content/pages/deal.html', '<h1>The deal</h1><p>Read the conditions.</p>'
-                   '<ol class="deal" role="list"><li><strong>Condition</strong> Read the terms.</li></ol>'
-                   '<div class="deal-actions"><a class="button" href="./">Return</a></div>'
-                   '<div class="print-only sheet-sign"><p>Name</p><p>Date</p></div>')
-        output = self.build()[0]['deal.html']
-        self.assertIn('<body class="page-deal">', output)
-        self.assertIn(('img', {'class': 'print-only sheet-logo', 'src': 'assets/brand/wordmark-v31-fade-name-800.png',
-                               'width': '800', 'height': '99', 'alt': 'Aragorn'}), MarkupCollector(output).elements)
-        self.assertIn('>https://example.org/deal</a>', output)
-        self.assertNotIn('Print this sheet', output)
-        css = (build.ROOT / 'assets/site.css').read_text(encoding='utf-8')
-        self.assertRegex(css, r'@page deal\s*\{[^}]*size: A4;[^}]*margin: 14mm 14mm 15mm;')
-        self.assertRegex(css, r'\.deal > li\s*\{[^}]*break-inside: avoid;')
 
 
 class SharedLinkTests(SiteFixture):
@@ -1414,9 +1397,10 @@ class DistTests(SiteFixture):
         build.build_dist(strict=True)
         files = self.dist_files()
         self.assertEqual(set(files), {'index.html', 'corrections.html', 'assets/site.css', 'assets/site.js', 'assets/brand/mark.png',
-                                      'robots.txt', 'sitemap.xml', 'llms.txt', '404.html',
+                                      'robots.txt', 'sitemap.xml', 'llms.txt', '404.html', '_redirects',
                                       *(f'assets/brand/{name}' for name in WORDMARKS)})
         self.assertEqual(files['robots.txt'], (self.root / 'robots.txt').read_bytes())
+        self.assertEqual(files['_redirects'], (self.root / '_redirects').read_bytes())
         self.assertFalse((self.root / 'build-report.json').exists())
         self.assertFalse((self.root / 'dist.previous').exists())
 

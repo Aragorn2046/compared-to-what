@@ -209,13 +209,6 @@
     });
   }
 
-  const dealActions = document.querySelector('.page-deal .deal-actions');
-  if (dealActions) {
-    const printButton = makeButton('Print this sheet');
-    printButton.addEventListener('click', () => window.print());
-    dealActions.prepend(printButton);
-  }
-
   let printState;
   window.addEventListener('beforeprint', () => {
     if (printState) return;
