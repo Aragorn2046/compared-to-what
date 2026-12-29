@@ -968,6 +968,11 @@ class ClaimTests(SiteFixture):
                 self.assert_page_error(f'<p><x-rhetoric>{phrase}</x-rhetoric></p>', 'allowed exact phrase')
         self.assert_page_error('<p><x-rhetoric>one thing</x-rhetoric> and seven results.</p>', 'untagged number')
 
+    def test_owner_rhetoric_nobody_needs_requires_tag(self):
+        self.page = '<p><x-rhetoric>nobody needs</x-rhetoric></p>'
+        self.output()
+        self.assert_page_error('<p>nobody needs</p>', 'untagged number')
+
     def test_correction_before_text_must_match_the_history(self):
         record = {'date': '2026-12-10', 'item': 'Example', 'before': '42 old apples'}
         self.write('content/correction-history.json', json.dumps({'index': [record]}))

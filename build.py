@@ -271,7 +271,7 @@ OWNER_RHETORIC = frozenset(('one sentence', 'one sport', 'One sport', 'one count
                             "within the next ten years. That's my forecast, not a fact yet",
                             'one of the safest', 'forty years', 'another forty years',
                             "Forty years of cures we didn't find and problems we didn't solve.",
-                            'one thing', 'every one of these contracts'))
+                            'one thing', 'every one of these contracts', 'nobody needs'))
 CHART_UNIT_LABELS = frozenset(('billion litres per year',))
 
 
