@@ -5,7 +5,7 @@
   <p class="hero-lead">This site used to be called Compared to What? The old address leads here.</p>
 </div></section>
 
-<x-section id="main-page" label="Energy, water, nuclear" title="What changed in the main argument">
+<x-section id="main-page" label="Energy, water, nuclear" title="What changed in the main argument" key="changed">
   <x-changelog>
     <x-change date="2026-12-25" item="Whose paper it is" before="The latest paper by Anthropic on what they expect" now="Published by Anthropic. The authors give their own views, and their percentages are shares of model runs, not odds. The figures did not change."/>
     <x-change date="2026-12-08" item="Golf against data centers" item-display="Golf against data centres" before="US golf courses use 64 times more water than all data centers in the world (said in talks, never shown here)">The original comparison could not be verified and was discarded. US golf irrigation in <x-period fact="golf-us-water" value="2024"/> was <x-fact id="golf-global-ratio"/> times the IEA's <x-period fact="dc-global-water" value="2023"/> estimate for all data centres in the world, including their power plants and chip factories. <x-fact id="iea-water-method"/>. <x-src id="gcsaa-2025" fact="golf-global-ratio"/> <x-src id="iea-eai-2025" fact="dc-global-water"/> A separate comparison, for the United States alone: it is <span data-src="gcsaa-2025" data-fact="golf-us-onsite-ratio">about thirty times</span> when US golf irrigation in <x-period fact="golf-period-2024" value="2024"/> is compared with US data-centre on-site consumption in <x-period fact="onsite-period-2023" value="2023"/>. In both comparisons the boundaries differ: water applied versus water consumed. <x-src id="gcsaa-2025" fact="golf-us-water"/> <x-src id="lbnl-2024" fact="dc-us-water-onsite"/></x-change>
@@ -24,7 +24,7 @@
   <p class="prose">Sources for the numbers that stayed are in <a href="#sources">the source list below</a>, with details for each.</p>
 </x-section>
 
-<x-section id="cards" label="Taken offline" title="The criticism cards taken offline">
+<x-section id="cards" label="Taken offline" title="The criticism cards taken offline" key="taken offline">
   <p class="prose">The earlier version of this site answered other criticisms of AI: jobs, bias, safety, deepfakes, copyright, weapons and more. We took the cards offline because their figures or limits were not supported by the sources attached to them. These examples record the claims we removed.</p>
   <x-changelog>
     <x-change date="2026-12-08" item="Extinction risk" before="95% of AI researchers say no extinction" now="Removed. A probability estimate is not a statement about how many researchers agree. No verified source was attached."/>
