@@ -416,3 +416,122 @@ p + .fold, .fold:has(+ p) { margin-block: 24px; }
   .guess-answer[hidden] { display: block; content-visibility: visible; }
   a { color: #111; }
 }
+
+/* The two cards to the other pages. The same block stands on the billionaires and the tax page. */
+.next-block {
+  --next-gold: var(--brand-gold, #FAD38D);
+  --next-light-gold: var(--brand-gold-light, #F9E7B3);
+  --next-text: var(--brand-text, #E6E8EC);
+  --next-soft: var(--brand-soft, #C6CCD6);
+  --next-background: var(--brand-bg, #04060A);
+  --next-panel: var(--brand-panel, #0B0E14);
+  --next-border: var(--brand-line-strong, #2C3442);
+  --next-heading: Montserrat, sans-serif;
+  --next-body: Manrope, sans-serif;
+  padding-block: clamp(34px, 6vw, 76px);
+  border-top: 1px solid var(--next-border);
+  background: var(--next-background);
+}
+
+.next-block :is(.next-bridge, .next-card, .next-picture, .next-title, .next-line, .next-go) {
+  box-sizing: border-box;
+  margin: 0;
+  max-width: none;
+  color: inherit;
+  letter-spacing: normal;
+  text-decoration: none;
+  text-transform: none;
+}
+
+.next-block .next-bridge {
+  max-width: 46ch;
+  margin-bottom: 20px;
+  color: var(--next-soft);
+  font: 500 clamp(20px, 1.7vw, 24px)/1.35 var(--next-heading);
+}
+
+.next-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.next-block .next-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  padding: 24px;
+  border: 1px solid var(--next-border);
+  border-top: 3px solid var(--next-gold);
+  background: var(--next-panel);
+  color: var(--next-text);
+  overflow-wrap: break-word;
+  transition: none;
+  transform: none;
+}
+
+.next-block .next-picture {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 1;
+  object-fit: contain;
+}
+
+.next-block .next-title {
+  margin-top: 12px;
+  color: var(--next-text);
+  font: 700 clamp(27px, 3.05vw, 44px)/1.08 var(--next-heading);
+  letter-spacing: -.025em;
+  text-wrap: balance;
+}
+
+.next-block .next-title .key { color: var(--next-gold); }
+
+.next-block .next-line {
+  margin-block: 10px 18px;
+  color: var(--next-soft);
+  font: 500 16px/1.4 var(--next-body);
+}
+
+.next-block .next-go {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  max-width: 100%;
+  margin-top: auto;
+  padding: 9px 16px;
+  border: 1px solid var(--next-gold);
+  background: var(--next-gold);
+  color: var(--next-background);
+  font: 700 15px/1.35 var(--next-body);
+  text-align: center;
+}
+
+.next-block .next-card:hover { border-color: var(--next-gold); }
+.next-card:hover .next-go {
+  border-color: var(--next-light-gold);
+  background: var(--next-light-gold);
+}
+
+.next-block .next-card:focus-visible {
+  outline: 3px solid var(--next-gold);
+  outline-offset: 4px;
+}
+
+@media (width < 760px) {
+  .next-cards { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .next-block .next-card { padding: 18px; }
+}
+
+@media (forced-colors: active) {
+  .next-block { border-color: CanvasText; }
+  .next-block .next-card { border-color: LinkText; }
+  .next-block .next-card:focus-visible { outline-color: Highlight; }
+  .next-block .next-title .key { color: LinkText; }
+  .next-block .next-card .next-go { border-color: ButtonText; color: ButtonText; }
+}
+
+.next-block { --brand-gold: var(--gold); --brand-gold-light: var(--gold-light); --brand-text: var(--text); --brand-soft: var(--soft); --brand-bg: var(--bg); --brand-panel: var(--panel); --brand-line-strong: var(--line-strong); }

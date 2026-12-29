@@ -73,8 +73,8 @@
   </details>
   <h3 class="subhead">And <span class="key">the water</span></h3>
   <p class="prose">Before anybody talks about data centres and water, look at the pipes under your own street.</p>
-<x-guess id="guess-golf" question="For every litre that all data centres on Earth use, how many litres of clean drinking water leak out of the pipes in the EU?" key="how many litres|leak out of the pipes" hint="Left of the middle: the pipes lose less. Right of the middle: the pipes lose more." fact="leaks-eu-ratio" min="0.01" max="100" start="1" scale="log" suffix=" litres" suffix-one=" litre">
-<p class="prose">In the EU, an average of <x-fact id="leak-share-eu"/> of the drinking water leaks away before it reaches a tap. By our calculation that's <x-fact id="leaks-eu"/> a year, going by figures from <x-period fact="leaks-eu" value="2022-2024"/>, with the same average for the countries that give no figure. For all data centres on Earth together, the IEA estimates <x-fact id="dc-global-water"/> in <x-period fact="dc-global-water" value="2023"/>, and that includes the power plants and the chip factories. For every litre data centres use, <x-fact id="leaks-eu-ratio"/> leak out of our pipes.</p>
+<x-guess id="guess-golf" question="For every litre that all data centres on Earth use, by the count of the IEA, how many litres of clean drinking water leak out of the pipes in the EU?" key="how many litres|leak out of the pipes" hint="Left of the middle: the pipes lose less. Right of the middle: the pipes lose more." fact="leaks-eu-ratio" min="0.01" max="100" start="1" scale="log" suffix=" litres" suffix-one=" litre">
+<p class="prose">In the EU, an average of <x-fact id="leak-share-eu"/> of the drinking water leaks away before it reaches a tap. By our calculation that's <x-fact id="leaks-eu"/> a year, going by figures from <x-period fact="leaks-eu" value="2022-2024"/>, with the same average for the countries that give no figure. For all data centres on Earth together, the IEA estimates <x-fact id="dc-global-water"/> in <x-period fact="dc-global-water" value="2023"/>, and that includes the power plants and the chip factories. For every litre data centres use, <x-fact id="leaks-eu-ratio"/> leak out of our pipes. By the higher count of the United Nations University, further down, it's still <x-fact id="unu-litres"/>.</p>
 <x-bars title="Every data centre on Earth, next to everyday things" key="everyday things" unit="billion litres per year" caption="Bars are drawn to true scale. Leaks are water lost, by our calculation. Golf is water applied, almonds are water used up by the trees. The IEA data-centre rows include indirect water for energy supply and chip manufacturing. Another count comes out higher, see below. The periods differ.">
 <x-bar fact="leaks-eu" label="Leaking pipes, European Union, 2022-2024" label-period="2022-2024" tone="muted"/>
 <x-bar fact="almond-water" label="Almond orchards, California, 2020" label-period="2020" tone="muted"/>
@@ -232,6 +232,24 @@
   <span id="changelog"></span>
   <p class="prose">Every number on this page was checked against its source. Where we read a report of the original, the source list says so. What didn't hold is gone, and <a href="corrections">the corrections page</a> shows what changed.</p>
 </x-section>
+
+<section class="next-block" id="next"><div class="container">
+  <p class="next-bridge">So data centres use a lot less than you might have guessed.</p>
+  <div class="next-cards">
+    <a class="next-card" href="https://billionaire-benefit.itsmrmetaverse.com/">
+      <img class="next-picture" src="assets/brand/next-billionaires.png" width="960" height="240" alt="" loading="lazy">
+      <h3 class="next-title">But aren't billionaires <span class="key">useless</span>?</h3>
+      <p class="next-line">The good and the bad, case by case.</p>
+      <span class="next-go">See what they've done</span>
+    </a>
+    <a class="next-card" href="https://billionaire-benefit.itsmrmetaverse.com/billionaires-and-taxes">
+      <img class="next-picture" src="assets/brand/next-taxes.png" width="960" height="240" alt="" loading="lazy">
+      <h3 class="next-title">And what about <span class="key">taxes</span>?</h3>
+      <p class="next-line">What if they paid far more? Move the slider.</p>
+      <span class="next-go">See what they really pay</span>
+    </a>
+  </div>
+</div></section>
 
 <section class="section"><div class="container"><x-cta>
   <p class="eyebrow">Your call</p>
